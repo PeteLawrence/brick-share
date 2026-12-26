@@ -1,0 +1,88 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: brickshare-config
+data:
+  DATABASE_PROVIDER: sqlite
+  APP_URL: https://brickshare.example.com
+  SECURE_COOKIE: "1"
+  # SMTP_HOST: smtp.example.com
+  # SMTP_PORT: "587"
+  # SMTP_FROM: brickshare@example.com
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: brickshare-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: brickshare
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: brickshare
+  template:
+    metadata:
+      labels:
+        app: brickshare
+    spec:
+      automountServiceAccountToken: false
+      # imagePullSecrets:
+      #   - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: brickshare
+          image: ghcr.io/owner/repository:latest
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: brickshare-config
+            - secretRef:
+                name: brickshare-secrets
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: brickshare-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: brickshare
+spec:
+  selector:
+    app: brickshare
+  ports:
+    - port: 80
+      targetPort: http

@@ -1,0 +1,21 @@
+services:
+  brickshare:
+    image: ${COMPOSE_PROJECT_NAME}-brickshare-dev
+    build:
+      target: development
+    develop:
+      watch:
+        - action: sync
+          path: .
+          target: /app
+          initial_sync: true
+          ignore:
+            - Dockerfile
+            - package.json
+            - package-lock.json
+        - action: rebuild
+          path: Dockerfile
+        - action: rebuild
+          path: package.json
+        - action: rebuild
+          path: package-lock.json
