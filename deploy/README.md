@@ -2,9 +2,9 @@
 
 ## Publish
 
-Push the project root, including `.github/workflows/container.yml`, to GitHub with Actions enabled. Pushes to the default branch, tags starting with `v`, and manual runs from Actions → Publish container build the Dockerfile for Linux AMD64. GitHub supplies the workflow's `GITHUB_TOKEN` with package write access. No application credentials are needed. If a package already exists at the target name, grant this repository write access under the package's Manage Actions access settings.
+Push the project root, including `.github/workflows/container.yml`, to GitHub with Actions enabled. Pushes to `main`, pushes of any Git tag, and manual runs from Actions → Publish container build the Dockerfile for Linux AMD64. GitHub supplies the workflow's `GITHUB_TOKEN` with package write access. No application credentials are needed. If a package already exists at the target name, grant this repository write access under the package's Manage Actions access settings.
 
-The image path is `ghcr.io/<owner>/<repository>` in lowercase. Every build publishes `sha-<full-commit-sha>`. Default branch builds also publish `latest`. A tag such as `v1.2.3` also publishes `v1.2.3`. Pin a commit tag or image digest in production. Publishing an image does not update the cluster.
+The image path is `ghcr.io/<owner>/<repository>` in lowercase. Every build publishes `sha-<full-commit-sha>`. Builds from `main` also publish `latest`. A tag such as `v1.2.3` also publishes `v1.2.3`. Git tags named `latest`, starting with `sha-` or `git-`, or incompatible with Docker tag syntax use `git-<first 16 hex digits of the tag name’s SHA-256>` instead. The workflow logs this name. Each run checks for a newer base image and disables layer caching. Rebuilding a commit can change its image, so pin the digest in production. Publishing an image does not update the cluster.
 
 ## Configure
 
