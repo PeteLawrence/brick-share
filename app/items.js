@@ -1,4 +1,4 @@
-import { Cover } from "./scanner";
+import { Discovery } from "./discovery";
 import { useState } from "react";
 
 export const manual = (i) => !!i.kind && i.kind !== "LEGO";
@@ -20,12 +20,19 @@ const types = [
   "Building set",
   "Craft kit",
   "Playset",
+  "Book",
 ];
-export function ManualFields({ item, disabled }) {
+export function ManualFields({ item, api, features = {}, disabled }) {
   const [kind, K] = useState(types.includes(item.kind) ? item.kind : "Other");
   return (
     <fieldset className="manual" disabled={disabled}>
-      <Cover item={item} />
+      <Discovery
+        item={item}
+        api={api}
+        features={features}
+        types={types}
+        changeKind={K}
+      />
       <label>
         Item type
         <select value={kind} onChange={(e) => K(e.target.value)} name="type">
@@ -109,10 +116,7 @@ export function ManualFields({ item, disabled }) {
       {disabled ? (
         <small>Finish the loan or reservation to edit these details.</small>
       ) : (
-        <small>
-          Only the name and type are required. Add a cover photo from the saved
-          item.
-        </small>
+        <small>Only the name and type are required.</small>
       )}
     </fieldset>
   );

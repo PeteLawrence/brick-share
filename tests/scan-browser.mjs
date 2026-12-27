@@ -132,6 +132,24 @@ try {
     } else await click("Close");
   }
   assert.equal(await p.locator("article").count(), 1);
+  if (!process.env.LIVE_UPC) {
+    await click("Add set");
+    await click("Add puzzle");
+    await p.getByLabel("Find a cover").fill("Big Ben");
+    await click("Search group");
+    await p.locator(".matches button").first().click();
+    assert.equal(await p.locator("[name=pieces]").inputValue(), "216");
+    await p
+      .locator(".discovery input[type=file]")
+      .setInputFiles("work/ean.png");
+    await p.locator("canvas").waitFor();
+    await p.getByText("Crop photo", { exact: true }).click();
+    await p.locator("input[type=range]").first().fill("10");
+    await p.locator("canvas[width='576']").waitFor();
+    await click("Add to collection");
+    await p.locator('article img[src^="/api?photo="]').first().waitFor();
+    console.log("group cover, crop and save passed");
+  }
 } finally {
   await browser?.close();
   server.kill();

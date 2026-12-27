@@ -69,3 +69,33 @@ test("fallback, quota and local reuse without personal information", async () =>
     await db.destroy();
   }
 });
+test("ISBN lookup accepts a matching UPCitemdb listing and covers", async () => {
+  const db = await init(connect("sqlite", ":memory:"));
+  try {
+    const barcode = "9781472964618",
+      image = "https://example.org/book.jpg";
+    const result = await lookup(
+      db,
+      barcode,
+      () => {},
+      async () =>
+        Response.json({
+          code: "OK",
+          items: [
+            {
+              ean: barcode,
+              title: "RSPB Handbook of Garden Wildlife",
+              category: "Media > Books",
+              images: [image],
+            },
+          ],
+        }),
+    );
+    assert.equal(result.source, "UPCitemdb");
+    assert.equal(result.kind, "Book");
+    assert.deepEqual(result.images, [image]);
+    assert.ok(await coverAllowed(db, barcode, image));
+  } finally {
+    await db.destroy();
+  }
+});

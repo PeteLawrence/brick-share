@@ -1,48 +1,10 @@
+import { book, secondary } from "./discovery.mjs";
 import { aliases, validBarcode } from "./barcode.mjs";
 
 const recent = (globalThis.brickBarcodeCache ??= new Map());
 const key = (n) => n.padStart(14, "0");
-const trim = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "");
-export function product(row, barcode) {
-  const title = trim(row.title, 140);
-  const description = trim(row.description, 1500);
-  const group = title + " " + trim(row.category, 250);
-  const kind =
-    [
-      [/\bpuzzles?\b|jigsaw/i, "Puzzle"],
-      [/board games?/i, "Board game"],
-      [/model kits?/i, "Model kit"],
-      [/lego|building (?:set|blocks|kit)/i, "Building set"],
-      [/craft kit/i, "Craft kit"],
-      [/play ?sets?/i, "Playset"],
-    ].find(([pattern]) => pattern.test(group))?.[1] || "Other";
-  const details = title + " " + description;
-  const pieces = details.match(
-    /\b(\d{1,3}(?:,\d{3})+|\d{1,7})[\s-]*(?:pieces?|pcs?|teile)\b/i,
-  );
-  const age = details.match(
-    /\b(?:ages?\s*:?\s*|from age )(\d{1,2})\b|\b(\d{1,2})\+\s*(?:years|yrs)\b/i,
-  );
-  const images = [
-    ...new Set(
-      (Array.isArray(row.images) ? row.images : []).filter(
-        (s) =>
-          typeof s === "string" && s.length < 2048 && /^https:\/\//i.test(s),
-      ),
-    ),
-  ];
-  return {
-    barcode,
-    title,
-    description,
-    kind,
-    brand: trim(row.brand, 80),
-    product: trim(row.model, 60),
-    pieces: Number(pieces?.[1].replaceAll(",", "")) || null,
-    age: Number(age?.[1] || age?.[2]) || null,
-    images,
-  };
-}
+import { product } from "./product.mjs";
+export { product };
 export async function lookup(
   d,
   barcode,
@@ -56,21 +18,60 @@ export async function lookup(
     .where({ removed: 0 })
     .whereIn("barcode", aliases(barcode))
     .select("catalog.*")
+    .orderByRaw("case when catalog.image like 'https://%' then 0 else 1 end")
     .orderBy("copies.created", "desc")
     .first();
-  if (local) {
-    const { code, image, ...fields } = local;
-    return {
-      source: "Group catalogue",
-      ...fields,
-      images: image?.startsWith("https://") ? [image] : [],
-    };
+  const match = local && {
+    ...local,
+    code: undefined,
+    image: undefined,
+    source: "Group catalogue",
+    images: local.image?.startsWith("https://") ? [local.image] : [],
+  };
+  if (match?.images.length) return match;
+  try {
+    const remote = await providers(barcode, limit, request);
+    return match
+      ? {
+          ...match,
+          images: remote.images || [],
+          pieces: match.pieces ?? remote.pieces ?? null,
+        }
+      : remote;
+  } catch (e) {
+    if (match) return match;
+    throw e;
   }
+}
+async function providers(barcode, limit, request) {
   const now = Date.now();
   for (const [id, entry] of recent) if (entry.expires < now) recent.delete(id);
   const id = key(barcode);
   if (recent.has(id)) return recent.get(id).result;
   limit("upcitemdb", 12);
+  let result = await primary(barcode, request);
+  if (!result.images?.length && /^97[89]\d{10}$/.test(barcode)) {
+    try {
+      const edition = await book(barcode, request);
+      if (edition && (!result.title || edition.images.length)) result = edition;
+    } catch {}
+  }
+  if (!result.images?.length && process.env.BARCODE_LOOKUP_KEY) {
+    try {
+      const extra = await secondary(
+        barcode,
+        process.env.BARCODE_LOOKUP_KEY,
+        request,
+      );
+      if (extra && (!result.title || extra.images.length)) result = extra;
+    } catch {}
+  }
+  if (result.title || result.warning?.startsWith("No matching"))
+    recent.set(id, { expires: now + 3600000, result });
+  return result;
+}
+async function primary(barcode, request) {
+  let data;
   try {
     const response = await request(
       "https://api.upcitemdb.com/prod/trial/lookup?upc=" + barcode,
@@ -86,30 +87,46 @@ export async function lookup(
         warning:
           "UPCitemdb has reached its lookup limit. Try later or enter the details manually.",
       };
-    if (!response.ok) throw Error();
-    const data = await response.json();
-    if (data.code !== "OK") throw Error();
-    const row = data.items?.find((i) =>
-      [i.ean, i.upc, i.gtin].some(
-        (n) => n && validBarcode(n) && key(String(n)) === id,
-      ),
-    );
-    const result = row?.title
-      ? { source: "UPCitemdb", ...product(row, barcode) }
-      : {
-          barcode,
-          warning:
-            "No matching product found. You can enter the details manually.",
-        };
-    recent.set(id, { expires: now + 3600000, result });
-    return result;
-  } catch {
+    if (!response.ok)
+      return {
+        barcode,
+        warning:
+          "UPCitemdb returned HTTP " +
+          response.status +
+          ". Try again or choose a photo.",
+      };
+    data = await response.json();
+  } catch (e) {
+    const reason =
+      e.name === "TimeoutError"
+        ? "timed out"
+        : e.name === "SyntaxError"
+          ? "returned invalid data"
+          : "could not be reached from the server";
+    return {
+      barcode,
+      warning: "UPCitemdb " + reason + ". Try again or choose a photo.",
+    };
+  }
+  if (data?.code !== "OK" || !Array.isArray(data.items))
     return {
       barcode,
       warning:
-        "UPCitemdb is unavailable. Try again or enter the details manually.",
+        "Unexpected response from UPCitemdb. Try again or choose a photo.",
     };
-  }
+  const row = data.items?.find((i) =>
+    [i.ean, i.upc, i.gtin].some(
+      (n) => n && validBarcode(n) && key(String(n)) === key(barcode),
+    ),
+  );
+  const result = row?.title
+    ? { source: "UPCitemdb", ...product(row, barcode) }
+    : {
+        barcode,
+        warning:
+          "No matching product found. You can enter the details manually.",
+      };
+  return result;
 }
 
 // Only accept links returned by the provider or previously saved for this barcode.

@@ -92,7 +92,19 @@ A background worker inside the long-running Next.js Node server checks the datab
 
 Open My Collection → Add set → Scan barcode. Choose Start camera and allow camera access, choose a barcode photo, or type the number. Keep the bars upright inside the frame in good light. Camera access requires HTTPS or localhost. A phone using an HTTP LAN address can use photo or number entry instead. ZXing decodes images locally. Images from the scanner are never uploaded.
 
-BrickShare validates retail barcode checksums, checks your collection and sets shared by friends and then queries the free UPCitemdb Explorer endpoint on the server. No API key is needed. Supported inputs include EAN-8, UPC-A, EAN-13 and GTIN-14. Leading zeroes are preserved and UPC-A can also match zero-padded EANs. A successful or empty external result is cached for an hour in the server process. The free service has a shared daily quota and shorter rate limits. If unavailable or unmatched, enter the details manually using the same barcode.
+BrickShare validates retail barcode checksums, checks your collection and sets shared by friends and then queries the free UPCitemdb Explorer endpoint on the server. No API key is needed. Supported inputs include EAN-8, UPC-A, EAN-13 and GTIN-14. Leading zeroes are preserved and UPC-A can also match zero-padded EANs. A successful or empty external result is cached for an hour in the server process. The free service has a shared daily quota and shorter rate limits. If a local record lacks an external cover, BrickShare still checks providers while preserving the local title. If UPCitemdb lacks an image for a 978 or 979 ISBN, the server checks Open Library for edition details and a cover ID. Failed lookups keep the barcode for photo search or manual entry.
+
+### Find a cover or photograph the box
+
+Choose Add set → Add by photo or search for a cover, or use the same controls after scanning. Search group by title, brand, product reference or barcode to reuse external covers on your own items and items shared by accepted friends. Personal uploads are excluded. Selecting a result fills blank fields. Choose a type and review details before saving.
+
+For a new item, choose Photograph or upload box and adjust the four crop edges. Saving creates the item and photo together. To use online results instead, remove the box photo after identification. Without provider keys, Find images opens Brave in another tab. You can upload a permitted image from your device.
+
+Optional server environment variables take effect after restarting or recreating the container. Providers may charge for requests.
+
+- `BRAVE_SEARCH_API_KEY` enables the in-app [image gallery](https://api-dashboard.search.brave.com/api-reference/images/image_search). Search online sends your query to Brave. Selecting a result stores the external URL when you save. Search selections expire after an hour or a server restart.
+- `OPENAI_API_KEY` enables an explicit button to send the cropped image to OpenAI for suggested fields using gpt-4.1-mini. Keep personal details out of the crop.
+- `BARCODE_LOOKUP_KEY` enables [Barcode Lookup](https://www.barcodelookup.com/api) as a final automatic fallback when earlier providers lack a cover.
 
 Review the proposed title, brand, model, type, description and optional piece count and age before saving. Some fields are inferred from the listing. Choose Next photo when available or Skip photo. Product covers are external HTTPS links and may expire. Loading them contacts the image host. Only use photos you have permission to display. Personal photos take precedence. See https://devs.upcitemdb.com/ and https://www.upcitemdb.com/terms for provider details.
 
@@ -102,7 +114,7 @@ Scanning adds an independently editable item. The LEGO catalogue remains availab
 
 In My Collection → Add set, choose Add puzzle or Other set. Choose a type such as Board game, Model kit, Craft kit, Building set or Playset. For any other type choose Other and enter a label such as Train set. Give the item a name. Brand, product number, pieces, minimum age, theme and release year are optional. These entries do not require an API key. LEGO number and keyword searches still use the LEGO catalogue.
 
-Set progress, sharing, completeness and any missing pieces before saving. Open a saved item to add photos. The newest photo becomes its cover. A generic illustration appears until you upload one. Photos remain with the original owner when ownership changes.
+Set progress, sharing, completeness and any missing pieces before saving. Open a saved item to add more photos. The newest photo becomes its cover. A generic illustration appears until you upload one. Photos remain with the original owner when ownership changes.
 
 Use the Item type filter in My Collection or Explore. Search by type, name, brand, product number, theme or owner. Stats includes a breakdown by type and counts only known piece totals. Loans, requests, swaps and transfers work across all categories. For example, a member can trade a puzzle for a LEGO set.
 

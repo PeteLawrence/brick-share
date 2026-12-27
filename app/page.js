@@ -250,7 +250,7 @@ function Details({ i }) {
     </>
   );
 }
-function Editor({ i, save, active, remove }) {
+function Editor({ features, i, save, active, remove }) {
   const [f, set] = useState({
     sharing: i.sharing ?? 0,
     build: i.build || "Unbuilt",
@@ -268,10 +268,21 @@ function Editor({ i, save, active, remove }) {
           save(
             f,
             manual(i) && !active ? manualData(e.currentTarget) : undefined,
+            e.currentTarget
+              .querySelector("canvas")
+              ?.toDataURL("image/jpeg", 0.9)
+              .split(",")[1],
           );
         }}
       >
-        {manual(i) && <ManualFields item={i} disabled={!!active} />}
+        {manual(i) && (
+          <ManualFields
+            api={api}
+            features={features}
+            item={i}
+            disabled={!!active}
+          />
+        )}
         <Select
           label={manual(i) ? "Progress" : "Build status"}
           value={f.build}
@@ -360,6 +371,9 @@ function Finder({ live, pick, scan }) {
           Other set
         </button>
       </div>
+      <button className="outline" onClick={() => pick({ kind: "Other" })}>
+        Add by photo or search for a cover
+      </button>
       <strong>LEGO catalogue</strong>
       <div className="search">
         <Search />
@@ -1576,13 +1590,14 @@ export default function Home() {
           )}
           {["Edit set", "Add to collection"].includes(panel) && (
             <Editor
+              features={data.discovery}
               i={i}
               active={r}
               remove={() => M("Remove set")}
-              save={(fields, manual) =>
+              save={(fields, manual, manualPhoto) =>
                 act(
                   i.id ? "edit" : "add",
-                  { fields, manual, copy: i.id, code: i.code },
+                  { fields, manual, manualPhoto, copy: i.id, code: i.code },
                   i.id ? "Changes saved" : "Added to collection",
                 )
               }

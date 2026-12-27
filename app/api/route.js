@@ -1,3 +1,21 @@
+async function preparePhoto(data) {
+  const bytes = Buffer.from(z.string().max(11200000).parse(data), "base64");
+  check(bytes.length <= 8388608, "Use a photo under 8 MB");
+  let image;
+  try {
+    const source = sharp(bytes, { limitInputPixels: 50000000 });
+    check(["jpeg", "png", "webp"].includes((await source.metadata()).format));
+    image = await source
+      .rotate()
+      .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer();
+  } catch {
+    check(false, "Choose a valid JPEG, PNG or WebP photo up to 50 megapixels");
+  }
+  return image.toString("base64");
+}
+import { remember, selected, images, identify } from "../../discovery.mjs";
 import {
   changeFriend,
   connections,
@@ -242,24 +260,8 @@ async function run(req) {
   check(me, "Please sign in again");
   if (a === "upload") {
     limit("photo-" + me.id, 20);
-    const bytes = Buffer.from(z.string().max(11200000).parse(b.data), "base64");
-    check(bytes.length <= 8388608, "Use a photo under 8 MB");
-    let image;
-    try {
-      const source = sharp(bytes, { limitInputPixels: 50000000 });
-      check(["jpeg", "png", "webp"].includes((await source.metadata()).format));
-      image = await source
-        .rotate()
-        .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
-        .webp({ quality: 82 })
-        .toBuffer();
-    } catch {
-      check(
-        false,
-        "Choose a valid JPEG, PNG or WebP photo up to 50 megapixels",
-      );
-    }
-    await savePhoto(d, me.id, name.parse(b.copy), image.toString("base64"));
+    const image = await preparePhoto(b.data);
+    await savePhoto(d, me.id, name.parse(b.copy), image);
     return {};
   }
   if (a === "deletePhoto") {
@@ -403,6 +405,10 @@ async function run(req) {
         management: me.isAdmin ? await adminView(t) : undefined,
         members,
         live: !!key,
+        discovery: {
+          online: !!process.env.BRAVE_SEARCH_API_KEY,
+          vision: !!process.env.OPENAI_API_KEY,
+        },
         demo,
         demoMembers: demo ? await t("members").select("id", "name") : undefined,
         items: items.map((i) => {
@@ -420,7 +426,7 @@ async function run(req) {
               i.kind !== "LEGO" && covers.has(i.id)
                 ? "/api?photo=" + covers.get(i.id)
                 : i.image,
-            cover: i.barcode && i.image?.startsWith("https://") ? i.image : "",
+            cover: i.image?.startsWith("https://") ? i.image : "",
             notes: owned ? i.notes : undefined,
           };
         }),
@@ -429,6 +435,59 @@ async function run(req) {
         ),
       };
     });
+  }
+  if (a === "identify") {
+    limit("vision:" + me.id, 5);
+    check(process.env.OPENAI_API_KEY, "Photo identification is unavailable");
+    const photo = await preparePhoto(b.data);
+    try {
+      return await identify(photo, process.env.OPENAI_API_KEY);
+    } catch {
+      check(false, "Could not identify this box. Enter the details manually.");
+    }
+  }
+  if (a === "covers") {
+    limit("covers:" + me.id, 15);
+    const q = text.min(1).max(300).parse(b.q);
+    let results;
+    if (b.online) {
+      check(process.env.BRAVE_SEARCH_API_KEY, "Online search is unavailable");
+      try {
+        results = await images(q, process.env.BRAVE_SEARCH_API_KEY);
+      } catch {
+        check(false, "Online search failed. Try a different search later.");
+      }
+    } else {
+      const friends = await connections(d, me.id);
+      const query = visibleCopies(
+        d("catalog").join("copies", "copies.code", "catalog.code"),
+        me.id,
+        friends.filter((f) => f.accepted).map((f) => f.id),
+      )
+        .where("copies.removed", 0)
+        .whereNot("catalog.kind", "LEGO")
+        .where("catalog.image", "like", "https://%");
+      for (const word of q.split(/\s+/).slice(0, 10))
+        query.where((group) => {
+          for (const field of ["title", "brand", "product", "barcode"])
+            group.orWhereRaw("lower(??) like ?", [
+              "catalog." + field,
+              "%" + word.toLowerCase() + "%",
+            ]);
+        });
+      results = await query
+        .distinct(
+          "catalog.title",
+          "catalog.brand",
+          "catalog.product",
+          "catalog.kind",
+          "catalog.pieces",
+          "catalog.age",
+          "catalog.image",
+        )
+        .limit(16);
+    }
+    return { results: remember(me.id, results) };
   }
   if (a === "barcode") {
     const barcode = digits(text.max(32).parse(b.barcode));
@@ -502,21 +561,46 @@ async function run(req) {
       b.manual &&
       typeof cover === "string" &&
       cover.length <= 2048 &&
-      (await coverAllowed(d, b.manual.barcode, cover))
+      (selected(me.id, cover) ||
+        (await coverAllowed(d, b.manual.barcode, cover)) ||
+        (a === "edit" &&
+          (await d("copies")
+            .join("catalog", "catalog.code", "copies.code")
+            .where({
+              "copies.id": b.copy,
+              "copies.owner": me.id,
+              "catalog.image": cover,
+            })
+            .first())))
     )
       b.manual.image = cover;
+    if (cover && b.manual && b.manual.image !== cover)
+      check(false, "Search again to refresh this cover or skip it");
     if (a === "add") {
+      const copy = uid();
+      let content;
+      if (b.manual && b.manualPhoto) {
+        limit("photo-" + me.id, 20);
+        content = await preparePhoto(b.manualPhoto);
+      }
       await d.transaction(async (t) => {
         const code = b.manual ? uid() : name.parse(b.code);
         if (b.manual) await t("catalog").insert({ code, ...b.manual });
         else check(await t("catalog").where({ code, kind: "LEGO" }).first());
         await t("copies").insert({
-          id: uid(),
+          id: copy,
           owner: me.id,
           code,
           ...b.fields,
           created: Date.now(),
         });
+        if (content)
+          await t("photos").insert({
+            id: uid(),
+            copy,
+            content,
+            created: Date.now(),
+          });
       });
       return {};
     }

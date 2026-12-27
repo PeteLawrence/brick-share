@@ -246,6 +246,14 @@ export function Scanner({ api, pick, back }) {
       {error && <p role="alert">{error}</p>}
       {fallback && (
         <button
+          className="primary"
+          onClick={() => pick({ kind: "Other", barcode: digits(code) })}
+        >
+          Add a box photo or search for a cover
+        </button>
+      )}
+      {fallback && (
+        <button
           className="outline"
           onClick={() => pick({ kind: "Other", barcode: digits(code) })}
         >
@@ -293,7 +301,7 @@ export function Cover({ item }) {
               {skip ? "Use product photo" : "Skip photo"}
             </button>
           </div>
-          <small>External photo via UPCitemdb. Use only if permitted.</small>
+          <small>External product photo. Use only if permitted.</small>
         </div>
       )}
     </>
