@@ -32,6 +32,7 @@ import {
   savePhoto,
   check,
 } from "../../db.mjs";
+import { passkey } from "../../passkeys.mjs";
 const rates = (globalThis.brickRates ??= new Map());
 function limit(key, n) {
   const minute = Math.floor(Date.now() / 60000);
@@ -147,6 +148,14 @@ async function run(req) {
       maxAge: 2592000,
       path: "/",
     });
+  }
+  if (["addPasskey", "passkeyLogin", "removePasskey"].includes(a)) {
+    check(!demo);
+    limit(a, a === "addPasskey" ? 20 : 60);
+    return passkey(
+      { d, me, token, jar, origin: req.headers.get("origin"), login },
+      b,
+    );
   }
   if (a === "logout") {
     await d("sessions").where({ token }).del();
@@ -374,6 +383,12 @@ async function run(req) {
       const covers = new Map([...photos].reverse().map((p) => [p.copy, p.id]));
       return {
         me: me.id,
+        passkeys: demo
+          ? []
+          : await t("passkeys")
+              .where({ member: me.id })
+              .select("id", "created")
+              .orderBy("created", "desc"),
         friends,
         mailReady: mailEnabled(),
         emailAlerts: !!me.emailAlerts,

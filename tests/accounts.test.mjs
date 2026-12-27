@@ -39,9 +39,18 @@ test("invite restrictions, account setup, roles, reset invalidation and session 
       reset(d, setup.fragment.split("=")[1], "test-password-b"),
     );
     await d("sessions").insert({ token: "session-1", member: id });
+    await d("passkeys").insert({
+      id: "test-key",
+      member: id,
+      credential: "credential",
+      publicKey: "key",
+      counter: 0,
+      created: Date.now(),
+    });
     const recovery = await run("resetUser", { id });
     await reset(d, recovery.fragment.split("=")[1], "test-password-b");
     assert.equal(await d("sessions").first(), undefined);
+    assert.equal(await d("passkeys").first(), undefined);
     assert.ok(
       await valid(
         "test-password-b",

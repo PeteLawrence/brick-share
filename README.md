@@ -26,6 +26,16 @@ Docker users can run `docker compose up --build -d` instead of installing Node. 
 
 For a group deployment, run one app instance behind an HTTPS reverse proxy, set SECURE_COOKIE=1, persist data and keep backups. The app uses scrypt password hashing, 30-day revocable session cookies, and process-local rate limits. Do not expose the database directly to the internet. Use TLS for remote database connections.
 
+## Passkeys
+
+Set `APP_URL` to the exact public HTTPS origin, including any nonstandard port, and restart BrickShare. Local development defaults to `http://localhost:3000`. Passkeys use the hostname, so keep password access available if you move the site.
+
+In Account → Settings → Passkeys, confirm your current password and choose Add passkey. On your next visit, choose Sign in with a passkey without entering an email. Use a device or security key that supports discoverable credentials and user verification. Demo accounts use the demo sign-in only.
+
+Remove a lost device’s passkey in Settings. Completing a password reset revokes all passkeys and sessions. Changing your password in Settings keeps your passkeys. Pending requests expire after five minutes or a server restart.
+
+After building, run `node tests/passkeys-browser.mjs` with Playwright Chromium or set `CHROMIUM_PATH` to a Chrome executable.
+
 ## Friends and sharing
 
 Borrowing, direct lending, swaps and ownership transfers require an accepted friendship. Registration and administrator invitations do not create friendships. Existing deployments start with no friendships. Removing a friend hides their shared sets and photos and closes pending requests and offers between you. Existing reservations, loans and transaction history remain accessible to the people involved.

@@ -60,6 +60,7 @@ export const tables = [
   "invites",
   "passwordLinks",
   "sessions",
+  "passkeys",
   "photos",
   "swaps",
   "notifications",
@@ -224,6 +225,15 @@ export async function init(d, seed = false) {
     });
   for (const row of await d("invites").whereNull("ref"))
     await d("invites").where({ token: row.token }).update({ ref: uid() });
+  if (!(await d.schema.hasTable("passkeys")))
+    await d.schema.createTable("passkeys", (t) => {
+      t.string("id", 64).primary();
+      t.string("member").notNullable().index();
+      t.text("credential").notNullable();
+      t.text("publicKey").notNullable();
+      t.bigInteger("counter").notNullable();
+      t.bigInteger("created").notNullable();
+    });
   await installInbox(d);
   return d;
 }

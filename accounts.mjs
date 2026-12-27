@@ -88,6 +88,7 @@ export async function reset(d, value, password) {
       expired,
     );
     await t("members").where({ id: member.id }).update({ password: encoded });
+    await t("passkeys").where({ member: member.id }).del();
     await t("sessions").where({ member: member.id }).del();
   });
 }

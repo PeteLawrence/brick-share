@@ -1,3 +1,4 @@
+import { Hero } from "./hero";
 import { useState } from "react";
 import {
   Search,
@@ -22,13 +23,21 @@ export function Management({ data, M, act, Avatar }) {
     : users.filter((x) => matches(x.name + " " + x.email));
   return (
     <div className="management">
+      <Hero
+        title="User Management"
+        stats={[
+          [Users, users.length, "accounts"],
+          [
+            ShieldCheck,
+            users.filter((u) => u.isAdmin && !u.disabled).length,
+            "active admins",
+          ],
+          [KeyRound, users.filter((u) => u.disabled).length, "disabled"],
+          [Mail, invitations.length, "invites"],
+        ]}
+      />
       <div className="adminIntro between">
         <div>
-          <strong>
-            {users.length} accounts ·{" "}
-            {users.filter((u) => u.isAdmin && !u.disabled).length} active
-            administrators
-          </strong>
           <p>
             {data.demo
               ? "Demo accounts are read-only. Account changes are available on private installations."

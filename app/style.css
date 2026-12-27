@@ -999,15 +999,6 @@ nav {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.metric {
-  gap: 9px;
-  color: var(--muted);
-}
-.metric strong {
-  font-size: 32px;
-  color: var(--ink);
-}
-.metric svg,
 .gallery button:first-of-type {
   color: var(--red);
 }
@@ -1134,9 +1125,6 @@ button:disabled {
     padding: 0 3px;
     top: 1px;
     font-size: 9px;
-  }
-  .metric {
-    font-size: 12px;
   }
   .pair img {
     height: 95px;
@@ -1370,13 +1358,17 @@ button:disabled {
     padding: 6px;
   }
 }
+.hero:has(+ :not(.tools)) {
+  margin-bottom: 24px;
+}
 .directoryHeading {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 20px;
   flex-wrap: wrap;
   gap: 12px;
 }
-.directoryHeading h1 {
-  margin-right: auto;
-}
+
 .adminIntro,
 .adminList {
   background: white;
@@ -1388,10 +1380,6 @@ button:disabled {
   padding: 22px;
   gap: 18px;
   flex-wrap: wrap;
-  background: linear-gradient(110deg, #fff6d5, #ffe896);
-}
-.adminIntro strong {
-  font-size: 17px;
 }
 .adminIntro p {
   font-size: 13px;
@@ -1474,9 +1462,6 @@ button:disabled {
   }
   .adminIntro {
     padding: 16px;
-  }
-  .directoryHeading h1 {
-    width: 100%;
   }
   .adminIntro .flex {
     gap: 6px;

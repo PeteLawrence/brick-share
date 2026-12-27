@@ -1,7 +1,11 @@
 "use client";
+import { Hero } from "./hero";
 import { useState, useRef } from "react";
 import {
   Camera,
+  Inbox,
+  Send,
+  History,
   ArrowRightLeft,
   Blocks,
   PackageCheck,
@@ -46,26 +50,19 @@ export function Stats({ mine, history, me, swaps, photos, open }) {
   const complete = mine.filter((i) => i.complete).length;
   return (
     <>
-      <div className="grid">
-        {[
-          [Boxes, "Sets owned", mine.length],
-          [Blocks, "Total pieces", mine.reduce((n, i) => n + i.pieces, 0)],
-          [ChartColumn, "Themes", themes.size],
+      <Hero
+        title="Stats"
+        stats={[
+          [Boxes, mine.length, "sets"],
+          [Blocks, mine.reduce((n, i) => n + i.pieces, 0), "pieces"],
+          [ChartColumn, themes.size, "themes"],
           [
             PackageCheck,
-            "Permanent swaps",
             swaps.filter((s) => s.status === "Completed").length,
+            "swaps",
           ],
-        ].map(([Icon, label, n]) => (
-          <div className="tile metric" key={label}>
-            <div className="flex">
-              <Icon />
-              {label}
-            </div>
-            <strong>{n.toLocaleString("en-US")}</strong>
-          </div>
-        ))}
-      </div>
+        ]}
+      />
       <div className="charts">
         <div>
           {bars(
@@ -321,13 +318,23 @@ export function SwapForm({ wanted, choices, person, act }) {
 }
 export function Swaps({ data, item, person, tab, B, act, go }) {
   const [review, R] = useState("");
-  const rows = data.swaps.filter((s) =>
-    tab === 2
-      ? s.status !== "Pending"
-      : s.status === "Pending" && (s.sender === data.me) === (tab === 1),
-  );
+  const rowsFor = (tab) =>
+    data.swaps.filter((s) =>
+      tab === 2
+        ? s.status !== "Pending"
+        : s.status === "Pending" && (s.sender === data.me) === (tab === 1),
+    );
+  const rows = rowsFor(tab);
   return (
     <>
+      <Hero
+        title="Swaps"
+        stats={[
+          [Inbox, rowsFor(0).length, "incoming"],
+          [Send, rowsFor(1).length, "outgoing"],
+          [History, rowsFor(2).length, "in history"],
+        ]}
+      />
       <div className="tabs">
         {["Incoming", "Outgoing", "History"].map((label, k) => (
           <button

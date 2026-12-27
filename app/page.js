@@ -3,6 +3,8 @@ import { useState, useEffect, useRef } from "react";
 import {
   Search,
   ScanBarcode,
+  Send,
+  History,
   Puzzle,
   PackagePlus,
   ChartColumn,
@@ -48,6 +50,7 @@ import {
   ManualFields,
   manualData,
 } from "./items";
+import { Hero } from "./hero";
 import { Scanner } from "./scanner";
 const nav = [
     "My Collection",
@@ -461,7 +464,14 @@ function Auth({ data, act }) {
               </button>
             </form>
             {!reg && !data.setup && (
-              <button onClick={() => setForgot(true)}>Forgot password?</button>
+              <>
+                <button onClick={() => act("passkeyLogin")}>
+                  Sign in with a passkey
+                </button>
+                <button onClick={() => setForgot(true)}>
+                  Forgot password?
+                </button>
+              </>
             )}
             {!data.setup && (
               <button onClick={() => R(!reg)}>
@@ -596,6 +606,29 @@ export default function Home() {
     if (busy.current) return;
     busy.current = true;
     try {
+      if (a === "passkeyLogin" || a === "addPasskey") {
+        const {
+          browserSupportsWebAuthn,
+          startRegistration,
+          startAuthentication,
+        } = await import("@simplewebauthn/browser");
+        if (!browserSupportsWebAuthn())
+          throw Error(
+            "Passkeys require HTTPS or localhost and a supported browser.",
+          );
+        const { options } = await api(a, b);
+        const start =
+          a === "addPasskey" ? startRegistration : startAuthentication;
+        try {
+          b = { response: await start({ optionsJSON: options }) };
+        } catch (error) {
+          throw Error(
+            error.name === "InvalidStateError"
+              ? "This passkey is already registered."
+              : "Passkey request cancelled or unavailable. Try again or use your password.",
+          );
+        }
+      }
       const res = await api(a, b);
       if (res.fragment || res.warning) {
         await refresh();
@@ -614,7 +647,7 @@ export default function Home() {
         );
         return;
       }
-      if (["login", "logout", "register", "demo"].includes(a)) {
+      if (["login", "passkeyLogin", "logout", "register", "demo"].includes(a)) {
         go(0);
         V("");
         history.replaceState(null, "", "/");
@@ -725,14 +758,13 @@ export default function Home() {
   const relevant = trades.filter(
     (t) => item(t.copy).owner === me || t.borrower === me,
   );
-  const transfers =
-    page === 3
-      ? data.transfers.filter((s) =>
-          tab === 2
-            ? s.status !== "Pending"
-            : s.status === "Pending" && (s.sender === me) === (tab === 1),
-        )
-      : [];
+  const transfersFor = (tab) =>
+    data.transfers.filter((s) =>
+      tab === 2
+        ? s.status !== "Pending"
+        : s.status === "Pending" && (s.sender === me) === (tab === 1),
+    );
+  const transfers = page === 3 ? transfersFor(tab) : [];
   const incomingFriends = data.friends.filter(
     (f) => !f.accepted && f.sender !== me,
   ).length;
@@ -740,18 +772,20 @@ export default function Home() {
     data.transfers.filter((s) => s.recipient === me && s.status === "Pending")
       .length +
     relevant.filter((t) => t.borrower !== me && t.status === "Pending").length;
-  const records = relevant.filter((t) =>
-    page === 3
-      ? !t.lent &&
-        (tab === 2
-          ? !["Pending", "Reserved"].includes(t.status)
-          : ["Pending", "Reserved"].includes(t.status) &&
-            (t.borrower === me) === (tab === 1))
-      : t.lent &&
-        (tab === 2
-          ? t.status === "Returned"
-          : t.status === "Lent" && (t.borrower === me) === (tab === 1)),
-  );
+  const recordsFor = (tab) =>
+    relevant.filter((t) =>
+      page === 3
+        ? !t.lent &&
+          (tab === 2
+            ? !["Pending", "Reserved"].includes(t.status)
+            : ["Pending", "Reserved"].includes(t.status) &&
+              (t.borrower === me) === (tab === 1))
+        : t.lent &&
+          (tab === 2
+            ? t.status === "Returned"
+            : t.status === "Lent" && (t.borrower === me) === (tab === 1)),
+    );
+  const records = recordsFor(tab);
   const open = (i, p = "Set details") => {
     if (i.activityOnly) return;
     I(i);
@@ -937,39 +971,29 @@ export default function Home() {
                 Friends
               </button>
             )}
-            <div className="hero">
-              <div>
-                <h1>
-                  {owner
-                    ? (person(owner)?.name || "Friend") + "’s collection"
-                    : page
-                      ? "Explore sets"
-                      : "My Collection"}
-                </h1>
-                <div className="stats">
-                  {[
-                    [Box, all.length, "sets"],
-                    [Blocks, all.reduce((n, i) => n + i.pieces, 0), "pieces"],
-                    [
-                      HandHeart,
-                      all.filter((i) => status(i) === statuses[0]).length,
-                      "for sharing",
-                    ],
-                    [
-                      ArrowLeftRight,
-                      all.filter((i) => status(i) === statuses[2]).length,
-                      "on loan",
-                    ],
-                  ].map(([Icon, x, v]) => (
-                    <span key={v}>
-                      <Icon />
-                      <strong>{count(x)}</strong> {v}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <img src="/bricks.webp" alt="" />
-            </div>
+            <Hero
+              title={
+                owner
+                  ? (person(owner)?.name || "Friend") + "’s collection"
+                  : page
+                    ? "Explore sets"
+                    : "My Collection"
+              }
+              stats={[
+                [Box, all.length, "sets"],
+                [Blocks, all.reduce((n, i) => n + i.pieces, 0), "pieces"],
+                [
+                  HandHeart,
+                  all.filter((i) => status(i) === statuses[0]).length,
+                  "for sharing",
+                ],
+                [
+                  ArrowLeftRight,
+                  all.filter((i) => status(i) === statuses[2]).length,
+                  "on loan",
+                ],
+              ]}
+            />
             <div className="tools">
               <div className="search">
                 <Search />
@@ -1104,23 +1128,67 @@ export default function Home() {
           </>
         ) : (
           <>
-            <div className="between heading directoryHeading">
-              <h1>
-                {page === 8 ? "User Management" : nav[page] || "Dashboard"}
-              </h1>
-              {page === 2 && data.admin && (
+            {page === 2 && (
+              <Hero
+                title={nav[page]}
+                stats={[
+                  [Users, friends.length, "friends"],
+                  [
+                    Box,
+                    all.filter((i) => isFriend(i.owner)).length,
+                    "shared sets",
+                  ],
+                  [Inbox, incomingFriends, "incoming"],
+                  [
+                    Send,
+                    data.friends.length - friends.length - incomingFriends,
+                    "sent",
+                  ],
+                ]}
+              />
+            )}
+            {(page === 3 || page === 4) && (
+              <Hero
+                title={nav[page]}
+                stats={(page === 3
+                  ? ["incoming", "outgoing", "in history"]
+                  : ["lent out", "borrowed", "returned"]
+                ).map((label, k) => [
+                  [Inbox, Send, History][k],
+                  recordsFor(k).length +
+                    (page === 3 ? transfersFor(k).length : 0),
+                  label,
+                ])}
+              />
+            )}
+            {page === 7 && (
+              <Hero
+                title="Dashboard"
+                stats={[
+                  [Users, friends.length, "friends"],
+                  [Box, all.length, "sets"],
+                  [Bell, unread, "unread"],
+                  [Repeat2, offers, "swap offers"],
+                ]}
+              />
+            )}
+            {page === 2 && data.admin && (
+              <div className="directoryHeading">
                 <button className="outline" onClick={() => go(8)}>
                   <ShieldCheck />
                   Manage users
                 </button>
-              )}
-              {page === 2 && data.admin && !data.demo && (
-                <button className="primary" onClick={() => M("Invite member")}>
-                  <Plus />
-                  Invite member
-                </button>
-              )}
-            </div>
+                {!data.demo && (
+                  <button
+                    className="primary"
+                    onClick={() => M("Invite member")}
+                  >
+                    <Plus />
+                    Invite member
+                  </button>
+                )}
+              </div>
+            )}
             {page === 8 ? (
               data.admin ? (
                 <Management {...{ data, M, act, Avatar }} />
@@ -1819,6 +1887,56 @@ export default function Home() {
                 )}
                 <button className="primary">Save profile</button>
               </form>
+              {!data.demo && (
+                <section>
+                  <h3>Passkeys</h3>
+                  <p>
+                    Sign in with your fingerprint, face, device PIN or security
+                    key.
+                  </p>
+                  {data.passkeys.map((key) => (
+                    <div className="flex" key={key.id}>
+                      <span>
+                        Added {new Date(Number(key.created)).toLocaleString()}
+                      </span>
+                      <button
+                        onClick={() => {
+                          if (confirm("Remove this passkey from your account?"))
+                            act(
+                              "removePasskey",
+                              { id: key.id },
+                              "Passkey removed",
+                            );
+                        }}
+                      >
+                        Remove passkey
+                      </button>
+                    </div>
+                  ))}
+                  <form
+                    className="form"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      act(
+                        "addPasskey",
+                        { password: e.currentTarget.elements.password.value },
+                        "Passkey added",
+                      );
+                    }}
+                  >
+                    <label>
+                      Confirm your password to add a passkey
+                      <input
+                        required
+                        type="password"
+                        name="password"
+                        autoComplete="current-password"
+                      />
+                    </label>
+                    <button>Add passkey</button>
+                  </form>
+                </section>
+              )}
               {data.demo ? (
                 <>
                   <h3>Switch demo account</h3>

@@ -31,6 +31,7 @@ try {
     data.notifications ??= [];
     data.friendships ??= [];
     data.swaps ??= [];
+    data.passkeys ??= [];
     data.photos ??= [];
     if (data.version !== 1 || !keys.every((k) => Array.isArray(data[k])))
       throw Error("Invalid export format");
