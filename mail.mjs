@@ -1,3 +1,4 @@
+import { enabledAlerts } from "./set-types.mjs";
 import nodemailer from "nodemailer";
 
 export function mailEnabled() {
@@ -31,7 +32,7 @@ function transport() {
 
 export async function deliver(d, now = Date.now()) {
   if (!mailEnabled()) return;
-  const pending = await d("notifications")
+  const pending = await enabledAlerts(d("notifications"), d)
     .where({ delivery: "queued" })
     .where("due", "<=", now)
     .orderBy("created")

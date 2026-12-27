@@ -15,7 +15,13 @@ async function preparePhoto(data) {
   }
   return image.toString("base64");
 }
-import { remember, selected, images, identify } from "../../discovery.mjs";
+import {
+  enabledCodes,
+  enabledCopies,
+  enabledOffers,
+  enabledAlerts,
+  enabledKinds,
+} from "../../set-types.mjs";
 import {
   changeFriend,
   connections,
@@ -33,8 +39,6 @@ import {
 } from "../../accounts.mjs";
 import { mailEnabled } from "../../mail.mjs";
 import { markSeen } from "../../notifications.mjs";
-import { digits, validBarcode } from "../../barcode.mjs";
-import { lookup, coverAllowed } from "../../lookup.mjs";
 import sharp from "sharp";
 import { cookies } from "next/headers";
 import { z } from "zod";
@@ -69,35 +73,6 @@ const fields = z.object({
   notes: text,
   build: z.enum(["Unbuilt", "Building", "Built"]),
 });
-const manualEntry = z
-  .object({
-    title: text.max(140).min(1, "Enter a name"),
-    kind: name.refine(
-      (v) => v.toLowerCase() !== "lego",
-      "Use the LEGO catalogue to add a LEGO set",
-    ),
-    brand: text.max(80),
-    barcode: text
-      .default("")
-      .transform(digits)
-      .refine(
-        (v) => !v || validBarcode(v),
-        "Check the barcode digits and check digit",
-      ),
-    description: text.default(""),
-    product: text.max(60),
-    theme: text.max(80),
-    pieces: z.number().int().min(1).max(99999999).nullable(),
-    age: z.number().int().min(1).max(99).nullable(),
-    launch: z.union([
-      z.literal(""),
-      z.string().regex(/^\d{4}$/, "Enter a four-digit year"),
-    ]),
-  })
-  .transform((row) => ({
-    ...row,
-    image: row.kind === "Puzzle" ? "/puzzle.svg" : "/kit.svg",
-  }));
 const key = process.env.REBRICKABLE_API_KEY;
 async function remote(d, q) {
   try {
@@ -268,7 +243,7 @@ async function run(req) {
     check(
       await d("photos")
         .where({ id: name.parse(b.id) })
-        .whereIn("copy", d("copies").where({ owner: me.id }).select("id"))
+        .whereIn("copy", enabledCopies(d).where({ owner: me.id }))
         .del(),
     );
     return {};
@@ -324,9 +299,8 @@ async function run(req) {
     return d.transaction(async (t) => {
       const friends = await connections(t, me.id);
       const friendIds = friends.filter((f) => f.accepted).map((f) => f.id);
-      const offers = await t("swaps")
-        .where({ sender: me.id })
-        .orWhere({ recipient: me.id })
+      const offers = await enabledOffers(t("swaps"), t)
+        .where((q) => q.where({ sender: me.id }).orWhere({ recipient: me.id }))
         .orderBy("updated", "desc");
       const borrowed = await t("trades").where({ borrower: me.id });
       const activityCopies = [
@@ -337,6 +311,7 @@ async function run(req) {
       ];
       const items = await t("copies")
         .join("catalog", "catalog.code", "copies.code")
+        .whereIn("catalog.kind", enabledKinds)
         .where((q) =>
           visibleCopies(q, me.id, friendIds).orWhereIn(
             "copies.id",
@@ -380,9 +355,9 @@ async function run(req) {
         me.id,
         friendIds,
       )
+        .whereIn("photos.copy", enabledCopies(t))
         .select("photos.id", "photos.copy")
         .orderBy("photos.created", "desc");
-      const covers = new Map([...photos].reverse().map((p) => [p.copy, p.id]));
       return {
         me: me.id,
         passkeys: demo
@@ -394,7 +369,7 @@ async function run(req) {
         friends,
         mailReady: mailEnabled(),
         emailAlerts: !!me.emailAlerts,
-        notifications: await t("notifications")
+        notifications: await enabledAlerts(t("notifications"), t)
           .where({ member: me.id })
           .orderBy("created", "desc")
           .orderBy("id", "desc"),
@@ -405,10 +380,6 @@ async function run(req) {
         management: me.isAdmin ? await adminView(t) : undefined,
         members,
         live: !!key,
-        discovery: {
-          online: !!process.env.BRAVE_SEARCH_API_KEY,
-          vision: !!process.env.OPENAI_API_KEY,
-        },
         demo,
         demoMembers: demo ? await t("members").select("id", "name") : undefined,
         items: items.map((i) => {
@@ -422,11 +393,6 @@ async function run(req) {
             };
           return {
             ...i,
-            image:
-              i.kind !== "LEGO" && covers.has(i.id)
-                ? "/api?photo=" + covers.get(i.id)
-                : i.image,
-            cover: i.image?.startsWith("https://") ? i.image : "",
             notes: owned ? i.notes : undefined,
           };
         }),
@@ -435,71 +401,6 @@ async function run(req) {
         ),
       };
     });
-  }
-  if (a === "identify") {
-    limit("vision:" + me.id, 5);
-    check(process.env.OPENAI_API_KEY, "Photo identification is unavailable");
-    const photo = await preparePhoto(b.data);
-    try {
-      return await identify(photo, process.env.OPENAI_API_KEY);
-    } catch {
-      check(false, "Could not identify this box. Enter the details manually.");
-    }
-  }
-  if (a === "covers") {
-    limit("covers:" + me.id, 15);
-    const q = text.min(1).max(300).parse(b.q);
-    let results;
-    if (b.online) {
-      check(process.env.BRAVE_SEARCH_API_KEY, "Online search is unavailable");
-      try {
-        results = await images(q, process.env.BRAVE_SEARCH_API_KEY);
-      } catch {
-        check(false, "Online search failed. Try a different search later.");
-      }
-    } else {
-      const friends = await connections(d, me.id);
-      const query = visibleCopies(
-        d("catalog").join("copies", "copies.code", "catalog.code"),
-        me.id,
-        friends.filter((f) => f.accepted).map((f) => f.id),
-      )
-        .where("copies.removed", 0)
-        .whereNot("catalog.kind", "LEGO")
-        .where("catalog.image", "like", "https://%");
-      for (const word of q.split(/\s+/).slice(0, 10))
-        query.where((group) => {
-          for (const field of ["title", "brand", "product", "barcode"])
-            group.orWhereRaw("lower(??) like ?", [
-              "catalog." + field,
-              "%" + word.toLowerCase() + "%",
-            ]);
-        });
-      results = await query
-        .distinct(
-          "catalog.title",
-          "catalog.brand",
-          "catalog.product",
-          "catalog.kind",
-          "catalog.pieces",
-          "catalog.age",
-          "catalog.image",
-        )
-        .limit(16);
-    }
-    return { results: remember(me.id, results) };
-  }
-  if (a === "barcode") {
-    const barcode = digits(text.max(32).parse(b.barcode));
-    check(validBarcode(barcode), "Check the barcode number");
-    const friends = await connections(d, me.id);
-    return lookup(d, barcode, limit, fetch, (q) =>
-      visibleCopies(
-        q,
-        me.id,
-        friends.filter((f) => f.accepted).map((f) => f.id),
-      ),
-    );
   }
   if (a === "search") {
     const q = text.max(100).parse(b.q).toLowerCase().replace(/^#/, "");
@@ -555,63 +456,46 @@ async function run(req) {
   if (a === "edit" || a === "add") {
     b.fields = fields.parse(b.fields);
     if (b.fields.complete) b.fields.missing = "";
-    const cover = b.manual?.cover;
-    b.manual = b.manual ? manualEntry.parse(b.manual) : null;
-    if (
-      b.manual &&
-      typeof cover === "string" &&
-      cover.length <= 2048 &&
-      (selected(me.id, cover) ||
-        (await coverAllowed(d, b.manual.barcode, cover)) ||
-        (a === "edit" &&
-          (await d("copies")
-            .join("catalog", "catalog.code", "copies.code")
-            .where({
-              "copies.id": b.copy,
-              "copies.owner": me.id,
-              "catalog.image": cover,
-            })
-            .first())))
-    )
-      b.manual.image = cover;
-    if (cover && b.manual && b.manual.image !== cover)
-      check(false, "Search again to refresh this cover or skip it");
+    check(!b.manual && !b.manualPhoto, "Choose a LEGO set from the catalogue");
     if (a === "add") {
-      const copy = uid();
-      let content;
-      if (b.manual && b.manualPhoto) {
-        limit("photo-" + me.id, 20);
-        content = await preparePhoto(b.manualPhoto);
-      }
       await d.transaction(async (t) => {
-        const code = b.manual ? uid() : name.parse(b.code);
-        if (b.manual) await t("catalog").insert({ code, ...b.manual });
-        else check(await t("catalog").where({ code, kind: "LEGO" }).first());
+        const code = name.parse(b.code);
+        check(
+          await enabledCodes(t).where({ code }).first(),
+          "Choose a LEGO set from the catalogue",
+        );
         await t("copies").insert({
-          id: copy,
+          id: uid(),
           owner: me.id,
           code,
           ...b.fields,
           created: Date.now(),
         });
-        if (content)
-          await t("photos").insert({
-            id: uid(),
-            copy,
-            content,
-            created: Date.now(),
-          });
       });
       return {};
     }
   }
+  check(
+    [
+      "edit",
+      "remove",
+      "request",
+      "lend",
+      "cancel",
+      "decline",
+      "accept",
+      "handover",
+      "remind",
+      "return",
+    ].includes(a),
+    "Unknown action",
+  );
   await modify(d, me.id, a, {
     copy: name.parse(b.copy),
     trade: text.parse(b.trade || ""),
     borrower: text.parse(b.borrower || ""),
     message: text.parse(b.message || ""),
     fields: b.fields,
-    manual: a === "edit" ? b.manual : null,
   });
   return {};
 }
@@ -655,6 +539,7 @@ export async function GET(req) {
     me.id,
     friends.filter((f) => f.accepted).map((f) => f.id),
   )
+    .whereIn("photos.copy", enabledCopies(d))
     .where({ "photos.id": new URL(req.url).searchParams.get("photo") || "" })
     .select("content")
     .first();

@@ -242,81 +242,17 @@ try {
   await a.getByText(/Ownership transfer · Completed/).waitFor();
   await click(a, "My Collection");
   await click(a, "Add set");
-  await click(a, "Add puzzle");
-  await a.getByLabel("Item name").fill("Alpine Lake");
-  await a.getByLabel("Brand").fill("Cloud Pictures");
-  await a.getByLabel("Product number").fill("P-43");
-  await a.getByLabel("Pieces", { exact: true }).fill("1000");
-  await a
-    .getByRole("combobox", { name: "Progress" })
-    .selectOption({ label: "In progress" });
-  await a
-    .getByRole("combobox", { name: "Sharing" })
-    .selectOption("For sharing");
-  await click(a, "Add to collection");
-  await a.getByText("Alpine Lake").waitFor();
-  await a.locator("article .card").click();
+  await a.getByPlaceholder("Set number, name or keyword").waitFor();
   assert.equal(
-    await a.getByText("Building instructions", { exact: false }).count(),
+    await a
+      .getByRole("button", { name: /Add puzzle|Other set|Scan barcode/ })
+      .count(),
     0,
   );
-  await click(a, "Lend set");
-  await a.locator("dialog select").selectOption({ label: "Friend" });
-  await click(a, "Mark as lent");
-  await a.getByText("Loan recorded").waitFor();
-  await click(a, "Loans");
-  await click(a, "Mark returned");
-  await a.getByText("No loans here yet.").waitFor();
-  await click(a, "My Collection");
-  await a.locator("article .card").click();
-  await click(a, "Transfer ownership");
-  await a.locator("dialog select").selectOption({ label: "Friend" });
-  await click(a, "Send transfer");
-  await a.getByText("Transfer sent").waitFor();
-  await b.reload();
-  await b.locator("nav button").filter({ hasText: "Requests" }).click();
-  await click(b, "Accept transfer");
-  await b.getByText("Ownership transferred").waitFor();
-  await click(b, "My Collection");
-  await click(b, "Add set");
-  await click(b, "Other set");
-  await b.getByLabel("Custom type").fill("Train set");
-  await b.getByLabel("Item name").fill("Railway");
-  await b.screenshot({ path: "work/manual.png" });
-  await click(b, "Add to collection");
-  await b.getByText("Railway").waitFor();
-  await b.screenshot({ path: "work/mixed.png" });
-  await click(b, "Filters");
-  await b.getByRole("combobox", { name: "Item type" }).selectOption("Puzzle");
-  await click(b, "Show 1 sets");
-  await b.locator("article .card").click();
-  await b.getByText(/P-43/).first().waitFor();
-  await click(b, "Edit set");
-  await b.getByLabel("Item name").fill("Lake in the Alps");
-  await click(b, "Save changes");
-  await b.getByText("Lake in the Alps").waitFor();
+  await click(a, "Close");
   await click(b, "Stats");
-  await b.getByText("Sets by type").waitFor();
-  await a.reload();
-  await click(a, "Explore");
-  await a.getByText("No sets yet").waitFor();
-  await click(b, "My Collection");
-  await b
-    .locator("article")
-    .filter({ hasText: "Lake in the Alps" })
-    .locator(".card")
-    .click();
-  await click(b, "Edit set");
-  await b
-    .getByRole("combobox", { name: "Sharing" })
-    .selectOption("For sharing");
-  await click(b, "Save changes");
-  await b.getByText("Changes saved", { exact: true }).waitFor();
-  await a.reload();
-  await click(a, "Explore");
-  await a.locator("input[type=search]").fill("puzzle cloud P-43");
-  await a.getByText("Lake in the Alps").waitFor();
-  assert.equal(await a.locator("article").count(), 1);
+  await b.getByText("Sets by theme").waitFor();
+  assert.equal(await b.getByText("Sets by type").count(), 0);
   console.log("Two-account workflow passed");
 } finally {
   await browser?.close();

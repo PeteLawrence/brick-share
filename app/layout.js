@@ -3,7 +3,7 @@ import "./style.css";
 export const metadata = {
   title: "BrickShare · Shared collections",
   description:
-    "Organize and share LEGO sets, puzzles and more with friends and family.",
+    "Organize and share LEGO sets with friends and family.",
 };
 export default function Layout({ children }) {
   return (

@@ -2,11 +2,8 @@
 import { useState, useEffect, useRef } from "react";
 import {
   Search,
-  ScanBarcode,
   Send,
   History,
-  Puzzle,
-  PackagePlus,
   ChartColumn,
   Repeat2,
   Camera,
@@ -42,16 +39,8 @@ import {
 } from "lucide-react";
 
 import { Gallery, Stats, Swaps, SwapForm } from "./features";
-import {
-  manual,
-  identifier,
-  stage,
-  progress,
-  ManualFields,
-  manualData,
-} from "./items";
+import { identifier } from "./items";
 import { Hero } from "./hero";
-import { Scanner } from "./scanner";
 const nav = [
     "My Collection",
     "Explore",
@@ -65,7 +54,6 @@ const nav = [
 const builds = ["Unbuilt", "Building", "Built"],
   statuses = ["For sharing", "Not for sharing", "On loan", "Reserved"];
 const empty = {
-  kind: "",
   theme: "",
   build: "",
   status: "",
@@ -125,11 +113,7 @@ function Photo({ item }) {
       src={item.image || "/icon.svg"}
       alt={item.title}
       onError={(e) => {
-        const fallback = manual(item)
-          ? item.kind === "Puzzle"
-            ? "/puzzle.svg"
-            : "/kit.svg"
-          : "/icon.svg";
+        const fallback = "/icon.svg";
         if (e.currentTarget.getAttribute("src") !== fallback)
           e.currentTarget.src = fallback;
       }}
@@ -149,7 +133,7 @@ function Build({ value, item }) {
   return (
     <span className="flex">
       <Icon size={15} />
-      {stage(item)}
+      {item.build}
     </span>
   );
 }
@@ -197,29 +181,6 @@ function Modal({ title, close, children }) {
   );
 }
 function Details({ i }) {
-  if (manual(i))
-    return (
-      <>
-        <div className="preview">
-          <Photo item={i} />
-        </div>
-        <p>{identifier(i)}</p>
-        <h2>{i.title}</h2>
-        {i.barcode && <p>Barcode · {i.barcode}</p>}
-        {i.description && <p>{i.description}</p>}
-        <p>
-          {[
-            i.theme,
-            i.pieces && count(i.pieces) + " pieces",
-            i.age && "Ages " + i.age + "+",
-            i.launch && "Released " + i.launch,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      </>
-    );
-
   return (
     <>
       <div className="preview">
@@ -250,7 +211,7 @@ function Details({ i }) {
     </>
   );
 }
-function Editor({ features, i, save, active, remove }) {
+function Editor({ i, save, active, remove }) {
   const [f, set] = useState({
     sharing: i.sharing ?? 0,
     build: i.build || "Unbuilt",
@@ -260,37 +221,18 @@ function Editor({ features, i, save, active, remove }) {
   });
   return (
     <>
-      {!manual(i) && <Details i={i} />}
+      <Details i={i} />
       <form
         className="form"
         onSubmit={(e) => {
           e.preventDefault();
-          save(
-            f,
-            manual(i) && !active ? manualData(e.currentTarget) : undefined,
-            e.currentTarget
-              .querySelector("canvas")
-              ?.toDataURL("image/jpeg", 0.9)
-              .split(",")[1],
-          );
+          save(f);
         }}
       >
-        {manual(i) && (
-          <ManualFields
-            api={api}
-            features={features}
-            item={i}
-            disabled={!!active}
-          />
-        )}
         <Select
-          label={manual(i) ? "Progress" : "Build status"}
+          label="Build status"
           value={f.build}
-          choices={
-            manual(i)
-              ? builds.map((id, k) => ({ id, name: progress[k] }))
-              : builds
-          }
+          choices={builds}
           change={(build) => set({ ...f, build })}
         />
         {!active && (
@@ -337,7 +279,7 @@ function Editor({ features, i, save, active, remove }) {
     </>
   );
 }
-function Finder({ live, pick, scan }) {
+function Finder({ live, pick }) {
   const [q, Q] = useState(""),
     [data, D] = useState(null);
   useEffect(() => {
@@ -357,23 +299,6 @@ function Finder({ live, pick, scan }) {
   }, [q]);
   return (
     <>
-      <button className="primary" onClick={scan}>
-        <ScanBarcode />
-        Scan barcode
-      </button>
-      <div className="add-types">
-        <button className="outline" onClick={() => pick({ kind: "Puzzle" })}>
-          <Puzzle />
-          Add puzzle
-        </button>
-        <button className="outline" onClick={() => pick({ kind: "Other" })}>
-          <PackagePlus />
-          Other set
-        </button>
-      </div>
-      <button className="outline" onClick={() => pick({ kind: "Other" })}>
-        Add by photo or search for a cover
-      </button>
       <strong>LEGO catalogue</strong>
       <div className="search">
         <Search />
@@ -735,17 +660,7 @@ export default function Home() {
         .toLowerCase()
         .split(/\s+/)
         .every((w) =>
-          [
-            i.title,
-            i.kind,
-            i.theme,
-            i.brand,
-            i.barcode,
-            i.description,
-            identifier(i),
-            i.pieces,
-            person(i.owner).name,
-          ]
+          [i.title, i.theme, identifier(i), i.pieces, person(i.owner).name]
             .join(" ")
             .toLowerCase()
             .includes(w),
@@ -1090,7 +1005,7 @@ export default function Home() {
                       <div className="spec">
                         <span className="flex">
                           <Blocks size={16} />
-                          {i.pieces ? count(i.pieces) + " pieces" : i.kind}
+                          {i.pieces ? count(i.pieces) + " pieces" : "LEGO"}
                         </span>
                         <Build value={i.build} item={i} />
                         {!i.complete && (
@@ -1423,7 +1338,7 @@ export default function Home() {
                           {!copy.activityOnly && (
                             <>
                               {" "}
-                              · {stage(copy)} ·{" "}
+                              · {copy.build} ·{" "}
                               {copy.complete ? "Complete" : "Incomplete"}
                             </>
                           )}
@@ -1546,24 +1461,12 @@ export default function Home() {
           {panel === "Filters" && (
             <div className="form">
               {filterRow(
-                "Item type",
-                "kind",
-                [...new Set(all.map((i) => i.kind))].sort(),
-              )}
-              {filterRow(
                 "Theme",
                 "theme",
                 [...new Set(all.map((i) => i.theme).filter(Boolean))].sort(),
               )}
               {filterRow("Availability", "status", statuses)}
-              {filterRow(
-                "Progress",
-                "build",
-                builds.map((id, k) => ({
-                  id,
-                  name: [id, progress[k]].join(" / "),
-                })),
-              )}
+              {filterRow("Build status", "build", builds)}
               {filterRow("Condition", "condition", ["Complete", "Incomplete"])}
               {page === 1 && filterRow("Owner", "owner", [mine, ...friends])}
               <div className="between">
@@ -1574,30 +1477,21 @@ export default function Home() {
               </div>
             </div>
           )}
-          {panel === "Scan barcode" && (
-            <Scanner
-              api={api}
-              pick={(x) => open(x, "Add to collection")}
-              back={() => M("Add a set")}
-            />
-          )}
           {panel === "Add a set" && (
             <Finder
-              scan={() => M("Scan barcode")}
               live={data.live}
               pick={(x) => open(x, "Add to collection")}
             />
           )}
           {["Edit set", "Add to collection"].includes(panel) && (
             <Editor
-              features={data.discovery}
               i={i}
               active={r}
               remove={() => M("Remove set")}
-              save={(fields, manual, manualPhoto) =>
+              save={(fields) =>
                 act(
                   i.id ? "edit" : "add",
-                  { fields, manual, manualPhoto, copy: i.id, code: i.code },
+                  { fields, copy: i.id, code: i.code },
                   i.id ? "Changes saved" : "Added to collection",
                 )
               }
@@ -1626,7 +1520,7 @@ export default function Home() {
                 <Badge status={status(i)} />
               </div>
               <p>
-                {stage(i)} ·{" "}
+                {i.build} ·{" "}
                 {i.complete
                   ? "Complete"
                   : "Incomplete · " +
@@ -1726,7 +1620,7 @@ export default function Home() {
                 photos={data.photos.filter((p) => p.copy === i.id)}
                 act={act}
               />
-              {data.admin && !manual(i) && (
+              {data.admin && (
                 <button onClick={() => M("Catalogue details")}>
                   Edit catalogue details
                 </button>
