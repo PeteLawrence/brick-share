@@ -203,7 +203,6 @@ async function run(req) {
         passwordHash = await hash(password);
       await d.transaction(async (t) => {
         const admin = !(await t("members").first());
-        if (!admin) await consumeInvite(t, b.invite, email);
         check(
           !(await t("members").where({ email }).first()),
           "Email already in use",
@@ -216,6 +215,7 @@ async function run(req) {
           isAdmin: +admin,
           role: admin ? "admin" : null,
         });
+        if (!admin) await consumeInvite(t, b.invite, email, id);
       });
       await login(id);
     }

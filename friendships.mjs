@@ -17,6 +17,14 @@ export async function installFriends(d) {
     });
 }
 
+export async function friendInviter(t, inviter, member) {
+  await t("friendships").insert({
+    ...pair(inviter, member),
+    sender: inviter,
+    accepted: 1,
+  });
+}
+
 export async function connections(d, me) {
   return d("friendships")
     .join(

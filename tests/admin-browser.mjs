@@ -130,7 +130,19 @@ try {
   await a.getByText("Link sent", { exact: true }).waitFor();
   assert.ok(mailbox[3].includes("#reset="));
   await click(a, "Invite member");
+  async function checkDraft(email, fragment) {
+    const link = await a.getByLabel("Private link").inputValue();
+    assert.ok(link.includes(fragment));
+    const draft = new URL(
+      await a.getByRole("link", { name: /Email link/ }).getAttribute("href"),
+    );
+    assert.equal(draft.protocol, "mailto:");
+    assert.equal(decodeURIComponent(draft.pathname), email);
+    assert.ok(draft.searchParams.get("body").includes(link));
+    assert.equal(mailbox.length, 4);
+  }
   await click(a, "Generate invitation");
+  await checkDraft("", "?invite=");
   await click(a, "Close");
   await click(a, "Invitations (1)");
   await click(a, "New link");
@@ -138,6 +150,19 @@ try {
   await click(a, "Close");
   await click(a, "Revoke");
   await a.getByText("No invitations", { exact: true }).waitFor();
+  await a.reload();
+  await click(a, "Account");
+  await click(a, "User Management");
+  await click(a, "Invite member");
+  await a.getByLabel("Email address").fill("guest+one@example.org");
+  await click(a, "Generate invitation");
+  await checkDraft("guest+one@example.org", "?invite=");
+  await click(a, "Close");
+  await click(a, "Create user");
+  await a.getByLabel("Display name").fill("Robin");
+  await a.getByLabel("Email address").fill("robin@example.org");
+  await click(a, "Create and get setup link");
+  await checkDraft("robin@example.org", "#reset=");
   console.log("Admin and recovery flow passed");
 } finally {
   await browser?.close();

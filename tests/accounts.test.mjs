@@ -25,7 +25,13 @@ test("invite restrictions, account setup, roles, reset invalidation and session 
     const next = await run("renew", { id: view.invitations[0].ref });
     await assert.rejects(consumeInvite(d, first, email));
     const second = next.fragment.split("=")[1];
-    await consumeInvite(d, second, email);
+    await d.transaction((t) => consumeInvite(t, second, email, "new-member"));
+    assert.deepEqual(await d("friendships").first(), {
+      first: owner.id,
+      second: "new-member",
+      sender: owner.id,
+      accepted: 1,
+    });
     await assert.rejects(consumeInvite(d, second, email));
     const setup = await run("createUser", { name: "Test", email });
     const member = await d("members").where({ email }).first();

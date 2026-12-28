@@ -219,6 +219,8 @@ export async function init(d, seed = false) {
       t.string("member").unique();
       t.bigInteger("expires");
     });
+  if (!(await d.schema.hasColumn("invites", "inviter")))
+    await d.schema.alterTable("invites", (t) => t.string("inviter"));
   if (!(await d.schema.hasColumn("invites", "ref")))
     await d.schema.alterTable("invites", (t) => {
       t.string("ref");

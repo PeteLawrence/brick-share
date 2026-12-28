@@ -1,3 +1,4 @@
+import { friendInviter } from "./friendships.mjs";
 import { z } from "zod";
 import { uid, hash, digest, check, demo } from "./db.mjs";
 import { mailEnabled, sendAccountLink } from "./mail.mjs";
@@ -25,13 +26,17 @@ export async function adminView(d) {
     .orderBy("expires", "desc");
   return { users, invitations };
 }
-export async function consumeInvite(t, invite, email) {
-  const n = await t("invites")
+export async function consumeInvite(t, invite, email, member) {
+  const query = t("invites")
     .where({ token: digest(z.string().trim().max(128).parse(invite)) })
     .where("expires", ">", Date.now())
-    .where((q) => q.whereNull("email").orWhere({ email }))
-    .del();
-  check(n, "Invitation invalid, expired or issued to another email address");
+    .where((q) => q.whereNull("email").orWhere({ email }));
+  const row = await query.clone().forUpdate().first("inviter");
+  check(
+    row && (await query.del()),
+    "Invitation invalid, expired or issued to another email address",
+  );
+  if (row.inviter) await friendInviter(t, row.inviter, member);
 }
 
 async function issue(d, member, send) {
@@ -137,6 +142,7 @@ export async function manage(d, me, a, b) {
       await t("invites").insert({
         token,
         ref,
+        inviter: old?.inviter ?? me.id,
         email,
         expires: Date.now() + week,
       });

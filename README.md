@@ -38,7 +38,7 @@ After building, run `node tests/passkeys-browser.mjs` with Playwright Chromium o
 
 ## Friends and sharing
 
-Borrowing, direct lending, swaps and ownership transfers require an accepted friendship. Registration and administrator invitations do not create friendships. Existing deployments start with no friendships. Removing a friend hides their shared sets and photos and closes pending requests and offers between you. Existing reservations, loans and transaction history remain accessible to the people involved.
+Borrowing, direct lending, swaps and ownership transfers require an accepted friendship. Registering through a new invitation automatically makes the new member and the inviter friends. Older links without a recorded inviter still work but do not create a friendship. Removing a friend hides their shared sets and photos and closes pending requests and offers between you. Existing reservations, loans and transaction history remain accessible to the people involved.
 
 ## Local development
 
@@ -58,6 +58,7 @@ Only administrators can manage accounts. The demo shows this page in read-only m
 
 - **Invite member** lets the recipient choose their name and password. Enter an email to restrict registration to that address. Anyone with an unrestricted link can use it once. Share links privately. In Invitations, replace or revoke outstanding links. Replacing a link invalidates the previous one.
 - **Create user** reserves a name and email immediately. The account stays pending until the recipient chooses a password through a single-use setup link. Setup links and invitations expire after seven days.
+- For either option, send directly when SMTP is configured or generate a private link and open a draft in your email app. Review the recipient and send the draft yourself. Open invitations leave the recipient blank.
 - **Reset password** sends a one-hour link to the account email. Password changes through recovery sign the member out of existing sessions. With no SMTP server, administrators can share setup links and generate private reset links for ordinary members. Administrator resets and self-service recovery require email delivery. Account emails are independent of activity notification preferences.
 - **Make admin**, **Make member** and access changes sign the affected user out and invalidate outstanding password links. You cannot demote or disable yourself. Disabling access preserves the member's collection.
 

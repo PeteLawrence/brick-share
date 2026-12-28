@@ -299,6 +299,8 @@ export function AddAccount({ create, act, ready }) {
           ? "Create a member account now. They’ll choose their own password through a one-time setup link."
           : "Invite someone to register. Enter their email to restrict the invitation to that address, or leave it blank for an open link."}{" "}
         Links expire after seven days.
+        {!ready &&
+          " After generating the link, you can email it from your email app."}
       </p>
       {create && (
         <label>
@@ -337,6 +339,23 @@ export function AddAccount({ create, act, ready }) {
   );
 }
 
+function emailDraft({ email = "", kind, value }) {
+  const setup = kind === "setup";
+  const subject = setup ? "Set up your BrickShare account" : "Join BrickShare";
+  const instruction = setup
+    ? "Choose a password to finish setting up your BrickShare account."
+    : email
+      ? "Register for BrickShare using this email address."
+      : "You’re invited to join BrickShare.";
+  const body = [
+    instruction,
+    value,
+    "This private link works once and expires in seven days.",
+  ].join("\r\n\r\n");
+  const to = encodeURIComponent(email).replace("%40", "@");
+  return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 export function PrivateLink({ url, say }) {
   return (
     <>
@@ -369,6 +388,12 @@ export function PrivateLink({ url, say }) {
         <Clipboard />
         Copy link
       </button>
+      {url.kind !== "reset" && (
+        <a className="outline flex" href={emailDraft(url)}>
+          <Mail />
+          Email link in my email app
+        </a>
+      )}
     </>
   );
 }

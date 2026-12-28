@@ -576,7 +576,11 @@ export default function Home() {
           say(res.warning);
           return;
         }
-        V({ value: location.origin + "/" + res.fragment, kind: res.kind });
+        V({
+          value: location.origin + "/" + res.fragment,
+          kind: res.kind,
+          email: b.email?.trim(),
+        });
         M(
           res.kind === "setup"
             ? "Account setup link"
@@ -1141,6 +1145,12 @@ export default function Home() {
               <>
                 <div className="tile form">
                   <h2>Add a friend</h2>
+                  <p>
+                    {data.admin && !data.demo
+                      ? "Choose Invite member to invite someone new. You’ll automatically become friends when they sign up through your link."
+                      : "When you sign up through an invitation link, you automatically become friends with the person who invited you."}
+                  </p>
+                  <p>For existing members, enter their friend code to send a request.</p>
                   <label>
                     Your friend code
                     <input
