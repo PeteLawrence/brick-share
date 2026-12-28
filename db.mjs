@@ -280,7 +280,7 @@ export async function modify(d, me, a, b) {
         "Finish the reservation or loan first",
       );
       if (a === "remove") await t("photos").where({ copy: item.id }).del();
-      if (a === "remove" || !b.fields.sharing)
+      if (a === "remove" || b.fields.sharing !== 1)
         await update(pending(), "Declined");
       return t("copies")
         .where({ id: item.id })
@@ -289,7 +289,7 @@ export async function modify(d, me, a, b) {
     if (a === "request" || a === "lend") {
       const borrower = a === "request" ? me : b.borrower;
       check(
-        !active && borrower !== item.owner && item.sharing,
+        !active && borrower !== item.owner && item.sharing === 1,
         "Set unavailable for sharing",
       );
       if (a === "lend") check(owner);
@@ -327,7 +327,7 @@ export async function modify(d, me, a, b) {
       return update(row, "Cancelled");
     check(owner);
     if (a === "decline" && isPending) return update(row, "Declined");
-    if (a === "accept" && isPending && !active && item.sharing) {
+    if (a === "accept" && isPending && !active && item.sharing === 1) {
       await requireFriend(t, me, r.borrower);
       await closeOffers(t, [item.id], me);
       await update(row, "Reserved");
@@ -397,6 +397,7 @@ export async function exchange(d, me, action, input) {
       check(
         await t("copies")
           .where({ id, removed: 0, ...(transfer ? {} : { sharing: 1 }) })
+          .whereNot("sharing", 2)
           .increment("revision"),
         "One of the sets is unavailable",
       );

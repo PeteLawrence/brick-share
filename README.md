@@ -20,7 +20,7 @@ Docker users can run `docker compose up --build -d` instead of installing Node. 
 1. Open http://localhost:3000 in a trusted environment. The first visitor who completes registration becomes administrator. Do this before making the app reachable by others.
 2. Open the account menu → User Management and choose Invite member or Create user. Use the address other members can reach when generating private links.
 3. Use My Collection → Add set. Search by name, theme or set number. Select a result and choose sharing, condition and build status. Add the same set again for a separate copy.
-4. Open Friends and exchange friend codes with people you know. Send a request using their code. Once they accept, Explore shows their sets marked For sharing. Only the owner can see private notes.
+4. Open Friends and exchange friend codes with people you know. Send a request using their code. Once they accept, Explore shows their For sharing and Not for sharing sets. Only For sharing sets can be requested or lent. Hidden sets are visible only to their owner, including in activity history. Only the owner can see private notes.
 5. Accept requests under Requests, then mark the physical handover. Or open an available set and choose Lend set directly. Use Loans to confirm returns. Edit condition after inspecting the returned set.
 6. Change your password in Settings by supplying your current and new passwords. If you forget it, use Forgot password? on the sign-in screen when email delivery is configured.
 

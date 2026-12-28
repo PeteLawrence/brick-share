@@ -26,6 +26,7 @@ import {
   Hammer,
   CircleDashed,
   Lock,
+  EyeOff,
   HandHeart,
   Blocks,
   BrickWall,
@@ -53,7 +54,14 @@ const nav = [
   ],
   icons = [Boxes, Compass, Users, Inbox, ArrowLeftRight, Repeat2, ChartColumn];
 const builds = ["Unbuilt", "Building", "Built"],
-  statuses = ["For sharing", "Not for sharing", "On loan", "Reserved"];
+  sharingLabels = ["Not for sharing", "For sharing", "Hidden"],
+  statuses = [
+    sharingLabels[1],
+    sharingLabels[0],
+    "On loan",
+    "Reserved",
+    sharingLabels[2],
+  ];
 const empty = {
   theme: "",
   build: "",
@@ -124,7 +132,13 @@ function Photo({ item }) {
 function Badge({ status }) {
   return (
     <span className={"badge b" + statuses.indexOf(status)}>
-      {status === "Not for sharing" ? <Lock size={12} /> : <i />}
+      {status === "Hidden" ? (
+        <EyeOff size={12} />
+      ) : status === "Not for sharing" ? (
+        <Lock size={12} />
+      ) : (
+        <i />
+      )}
       {status}
     </span>
   );
@@ -239,9 +253,9 @@ function Editor({ i, save, active, remove }) {
         {!active && (
           <Select
             label="Sharing"
-            value={statuses[1 - f.sharing]}
-            choices={statuses.slice(0, 2)}
-            change={(v) => set({ ...f, sharing: +(v === statuses[0]) })}
+            value={sharingLabels[f.sharing]}
+            choices={[statuses[0], statuses[1], statuses[4]]}
+            change={(v) => set({ ...f, sharing: sharingLabels.indexOf(v) })}
           />
         )}
         <Select
@@ -672,7 +686,7 @@ export default function Home() {
   const status = (i) =>
     active(i)
       ? statuses[active(i).status === "Lent" ? 2 : 3]
-      : statuses[1 - i.sharing];
+      : sharingLabels[i.sharing];
   const collection = (id) =>
     items.filter(
       (i) => !i.removed && !i.activityOnly && (!id || id === i.owner),
@@ -1089,7 +1103,7 @@ export default function Home() {
                   [
                     Box,
                     all.filter((i) => isFriend(i.owner)).length,
-                    "shared sets",
+                    "visible sets",
                   ],
                   [Inbox, incomingFriends, "incoming"],
                   [
@@ -1266,7 +1280,7 @@ export default function Home() {
                       <button className="member" onClick={() => go(2, f.id)}>
                         <Avatar person={f} />
                         <h3>{f.name}</h3>
-                        {collection(f.id).length} shared sets
+                        {collection(f.id).length} visible sets
                       </button>
                       <button
                         className="outline"
@@ -1568,6 +1582,7 @@ export default function Home() {
               {r?.borrower && actions(r)}
               {!i.removed &&
                 i.owner === me &&
+                i.sharing !== 2 &&
                 (r ? (
                   <small>
                     Finish the loan or reservation before transferring
@@ -1599,7 +1614,7 @@ export default function Home() {
                     <button className="outline" onClick={() => M("Edit set")}>
                       Edit set
                     </button>
-                    {!!i.sharing && !r && friends.length > 0 && (
+                    {i.sharing === 1 && !r && friends.length > 0 && (
                       <button className="primary" onClick={() => M("Lend set")}>
                         Lend set
                       </button>
@@ -1609,7 +1624,7 @@ export default function Home() {
                     ) && <button onClick={() => go(3)}>Requests</button>}
                   </div>
                 ) : (
-                  !!i.sharing &&
+                  i.sharing === 1 &&
                   !r &&
                   (relevant.some(
                     (t) => t.copy === i.id && t.status === "Pending",
@@ -1632,7 +1647,7 @@ export default function Home() {
                 ))}
               {!i.removed &&
                 i.owner !== me &&
-                !!i.sharing &&
+                i.sharing === 1 &&
                 !r &&
                 !person(i.owner).disabled && (
                   <button
@@ -1667,7 +1682,9 @@ export default function Home() {
           {panel === "Permanent swap" && (
             <SwapForm
               wanted={i}
-              choices={collection(me).filter((c) => c.sharing && !active(c))}
+              choices={collection(me).filter(
+                (c) => c.sharing === 1 && !active(c),
+              )}
               person={person}
               act={act}
             />

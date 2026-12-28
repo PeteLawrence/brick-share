@@ -67,7 +67,7 @@ const text = z.string().trim().max(1500),
   name = text.max(50).min(1),
   pass = z.string().min(10, "Use at least 10 characters").max(150);
 const fields = z.object({
-  sharing: z.number().int().min(0).max(1),
+  sharing: z.number().int().min(0).max(2),
   complete: z.number().int().min(0).max(1),
   missing: text,
   notes: text,
@@ -299,7 +299,7 @@ async function run(req) {
     return d.transaction(async (t) => {
       const friends = await connections(t, me.id);
       const friendIds = friends.filter((f) => f.accepted).map((f) => f.id);
-      const offers = await enabledOffers(t("swaps"), t)
+      const offers = await enabledOffers(t("swaps"), t, me.id)
         .where((q) => q.where({ sender: me.id }).orWhere({ recipient: me.id }))
         .orderBy("updated", "desc");
       const borrowed = await t("trades").where({ borrower: me.id });
@@ -313,6 +313,9 @@ async function run(req) {
         .join("catalog", "catalog.code", "copies.code")
         .whereIn("catalog.kind", enabledKinds)
         .where((q) =>
+          q.where("copies.owner", me.id).orWhereIn("copies.sharing", [0, 1]),
+        )
+        .where((q) =>
           visibleCopies(q, me.id, friendIds).orWhereIn(
             "copies.id",
             activityCopies,
@@ -323,7 +326,7 @@ async function run(req) {
       const byId = new Map(items.map((i) => [i.id, i]));
       const canBrowse = (i) =>
         i.owner === me.id ||
-        (!i.removed && i.sharing && friendIds.includes(i.owner));
+        (!i.removed && i.sharing !== 2 && friendIds.includes(i.owner));
       const trades = await t("trades")
         .whereIn("copy", [...byId.keys()])
         .where((q) =>
@@ -355,6 +358,9 @@ async function run(req) {
         me.id,
         friendIds,
       )
+        .where((q) =>
+          q.where("copies.owner", me.id).orWhere("copies.sharing", 1),
+        )
         .whereIn("photos.copy", enabledCopies(t))
         .select("photos.id", "photos.copy")
         .orderBy("photos.created", "desc");
@@ -539,6 +545,7 @@ export async function GET(req) {
     me.id,
     friends.filter((f) => f.accepted).map((f) => f.id),
   )
+    .where((q) => q.where("copies.owner", me.id).orWhere("copies.sharing", 1))
     .whereIn("photos.copy", enabledCopies(d))
     .where({ "photos.id": new URL(req.url).searchParams.get("photo") || "" })
     .select("content")

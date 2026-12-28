@@ -49,7 +49,8 @@ export function visibleCopies(query, me, friends) {
       .where({ "copies.owner": me })
       .orWhere((shared) =>
         shared
-          .where({ "copies.sharing": 1, "copies.removed": 0 })
+          .where({ "copies.removed": 0 })
+          .whereIn("copies.sharing", [0, 1])
           .whereIn("copies.owner", friends),
       ),
   );
