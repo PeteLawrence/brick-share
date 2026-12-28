@@ -77,6 +77,17 @@ try {
   await click(a, "Add to collection");
   await a.locator("article").waitFor();
   await click(a, "Friends");
+  assert.equal(a.url(), root + "/friends");
+  await a.goto(root + "/loans?tab=borrowed");
+  await a.locator(".tabs .chosen", { hasText: "Borrowed" }).waitFor();
+  await click(a, "History");
+  assert.equal(a.url(), root + "/loans?tab=history");
+  await a.goBack();
+  await a.locator(".tabs .chosen", { hasText: "Borrowed" }).waitFor();
+  await a.goForward();
+  await a.locator(".tabs .chosen", { hasText: "History" }).waitFor();
+  await click(a, "Friends");
+  await a.reload();
   const friendCode = await a.getByLabel("Your friend code").inputValue();
   await click(a, "Invite member");
   await click(a, "Generate invitation");
@@ -168,6 +179,7 @@ try {
   await a.getByText("Sets by theme").waitFor();
   await a.screenshot({ path: "work/stats.png" });
   await b.reload();
+  await click(b, "My Collection");
   await click(b, "Add set");
   await b.getByPlaceholder("Set number, name or keyword").fill("10295");
   await b.locator(".results button").first().click();
@@ -195,6 +207,7 @@ try {
   await click(a, "My Collection");
   assert.equal(await a.locator("article h3").innerText(), "Porsche 911");
   await b.reload();
+  await click(b, "My Collection");
   assert.equal(await b.locator("article h3").innerText(), "A-Frame Cabin");
   assert.equal((await b.request.get(root + photo)).status(), 404);
   assert.equal((await a.request.get(root + photo)).status(), 200);
@@ -225,6 +238,7 @@ try {
     .getByText("Not for sharing")
     .waitFor();
   await a.reload();
+  await click(a, "My Collection");
   await a.getByText("No sets yet").waitFor();
   await click(a, "Requests");
   await click(a, "History");

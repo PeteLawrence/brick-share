@@ -1,4 +1,5 @@
 "use client";
+import { readRoute, routeUrl } from "./routes.mjs";
 import { useState, useEffect, useRef } from "react";
 import {
   Search,
@@ -426,8 +427,7 @@ function Auth({ data, act }) {
 import { Inbox as NotificationInbox, useAlerts } from "./inbox";
 export default function Home() {
   const [data, D] = useState(null),
-    [page, P] = useState(0),
-    [owner, O] = useState(""),
+    [{ page, owner, tab }, setRoute] = useState({ page: 0, owner: "", tab: 0 }),
     [q, Q] = useState(""),
     [filter, F] = useState(empty),
     [sort, S] = useState("Recently added"),
@@ -435,7 +435,6 @@ export default function Home() {
     [panel, M] = useState(""),
     [selected, I] = useState(null),
     [toast, T] = useState(""),
-    [tab, B] = useState(0),
     [invite, V] = useState(""),
     [menu, U] = useState(false);
   const timer = useRef(),
@@ -460,6 +459,8 @@ export default function Home() {
     D(r);
   }
   useEffect(() => {
+    restoreRoute();
+    window.addEventListener("popstate", restoreRoute);
     link.current = new URLSearchParams(location.search).get("activity");
     refresh().catch((e) => say(e.message));
     let polling = false;
@@ -477,6 +478,7 @@ export default function Home() {
     const t = setInterval(poll, 12000);
     document.addEventListener("visibilitychange", poll);
     return () => {
+      window.removeEventListener("popstate", restoreRoute);
       clearInterval(t);
       document.removeEventListener("visibilitychange", poll);
     };
@@ -490,7 +492,7 @@ export default function Home() {
       say(e.message);
     }
   }
-  function visit(n) {
+  function visit(n, replace = false) {
     const id = n.activity;
     const trade = data.trades.find((t) => t.id === id);
     const swap = data.swaps.find((s) => s.id === id);
@@ -504,8 +506,9 @@ export default function Home() {
         data.notifications.filter((x) => x.activity === id && !x.seen),
         true,
       );
-    go(swap ? 5 : trade?.lent ? 4 : 3);
-    B(
+    go(
+      swap ? 5 : trade?.lent ? 4 : 3,
+      "",
       trade
         ? ["Lent", "Reserved", "Pending"].includes(trade.status)
           ? +(trade.borrower === data.me)
@@ -513,6 +516,7 @@ export default function Home() {
         : offer.status === "Pending"
           ? +(offer.sender === data.me)
           : 2,
+      replace,
     );
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
@@ -527,18 +531,37 @@ export default function Home() {
     if (!data?.me || !link.current) return;
     const n = data.notifications.find((n) => n.activity === link.current);
     link.current = null;
-    history.replaceState(null, "", "/");
-    if (n) visit(n);
-    else say("This notification isn’t available for this account.");
+    if (n) visit(n, true);
+    else {
+      go(0, "", 0, true);
+      say("This notification isn’t available for this account.");
+    }
   }, [data]);
-  function go(p, id = "") {
-    P(p);
-    O(id);
+  function showPage(route) {
+    setRoute(route);
     M("");
     U(false);
     Q("");
     F(empty);
-    B(0);
+  }
+  function restoreRoute() {
+    showPage(readRoute(location));
+  }
+  function navigate(route, replace = false) {
+    const url = routeUrl(route);
+    if (replace) history.replaceState(null, "", url);
+    else if (url !== location.pathname + location.search + location.hash)
+      history.pushState(null, "", url);
+  }
+  function B(tab) {
+    const route = { page, owner, tab };
+    navigate(route);
+    setRoute(route);
+  }
+  function go(page, owner = "", tab = 0, replace = false) {
+    const route = { page, owner, tab };
+    navigate(route, replace);
+    showPage(route);
     window.scrollTo(0, 0);
   }
   async function act(a, b = {}, note) {
@@ -591,19 +614,16 @@ export default function Home() {
         return;
       }
       if (["login", "passkeyLogin", "logout", "register", "demo"].includes(a)) {
-        go(0);
+        if (a === "logout" || a === "register") go(0, "", 0, true);
         V("");
-        history.replaceState(null, "", "/");
       }
       if (a === "add") go(0);
       await refresh();
       if (a === "transfer") {
-        go(3);
-        B(1);
+        go(3, "", 1);
       }
       if (a === "propose") {
-        go(5);
-        B(1);
+        go(5, "", 1);
       }
       if (a === "approve") B(2);
       if (!["upload", "deletePhoto", "emailPreference"].includes(a)) M("");
@@ -1150,7 +1170,10 @@ export default function Home() {
                       ? "Choose Invite member to invite someone new. You’ll automatically become friends when they sign up through your link."
                       : "When you sign up through an invitation link, you automatically become friends with the person who invited you."}
                   </p>
-                  <p>For existing members, enter their friend code to send a request.</p>
+                  <p>
+                    For existing members, enter their friend code to send a
+                    request.
+                  </p>
                   <label>
                     Your friend code
                     <input
@@ -1283,8 +1306,7 @@ export default function Home() {
                       key={l}
                       className="member"
                       onClick={() => {
-                        go(p);
-                        if (l === "Borrowed") B(1);
+                        go(p, "", l === "Borrowed" ? 1 : 0);
                       }}
                     >
                       {l}
@@ -1557,8 +1579,7 @@ export default function Home() {
                   <button
                     className="outline"
                     onClick={() => {
-                      go(3);
-                      B(1);
+                      go(3, "", 1);
                     }}
                   >
                     View pending transfer
@@ -1595,8 +1616,7 @@ export default function Home() {
                   ) ? (
                     <button
                       onClick={() => {
-                        go(3);
-                        B(1);
+                        go(3, "", 1);
                       }}
                     >
                       View pending request

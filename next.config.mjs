@@ -1,4 +1,9 @@
+import { paths } from "./app/routes.mjs";
+
 export default {
+  async rewrites() {
+    return paths.slice(1).map((source) => ({ source, destination: "/" }));
+  },
   devIndicators: false,
   serverExternalPackages: [
     "knex",
