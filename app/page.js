@@ -371,6 +371,13 @@ function Auth({ data, act }) {
                 ? "Join your group"
                 : "Welcome back"}
         </h2>
+        {(data.demo || !reg) && (
+          <p>
+            Catalogue your LEGO sets, see what your friends have, and arrange
+            loans or swaps.{" "}
+            <a href="/how-it-works">How BrickShare works</a>
+          </p>
+        )}
         {data.demo ? (
           <button className="primary" onClick={() => act("demo", { id: "m0" })}>
             Sign in to demo

@@ -1399,3 +1399,22 @@ button:disabled {
     min-width: 0;
   }
 }
+
+.auth.guide section {
+  width: min(100%, 680px);
+  padding: clamp(20px, 5vw, 40px);
+}
+.guide-feature {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.guide-feature h2 {
+  font-size: 17px;
+  margin-bottom: 6px;
+}
+.guide-feature svg {
+  color: var(--red);
+}
+.guide p {
+  line-height: 1.65;
+}
