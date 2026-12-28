@@ -147,9 +147,23 @@ export async function sendAccountLink(email, kind, secret) {
         "This link works once. Keep it private. If you weren’t expecting this email, you can ignore it.",
       ].join("\n\n"),
     });
-  } catch {
+  } catch (error) {
+    // Raw SMTP replies can include addresses and account identifiers.
+    const unverified =
+      error.responseCode === 554 &&
+      /email address is not verified/i.test(error.response);
+    console.error(
+      "BrickShare account email failed",
+      kind,
+      error.code || "SMTP failure",
+      error.responseCode || "",
+      error.command || "",
+      unverified ? "unverified identity" : "",
+    );
     throw new Error(
-      "Email could not be sent. Check SMTP settings and try again.",
+      unverified
+        ? "Email provider rejected an unverified address. Check sender verification and SES sandbox restrictions."
+        : "Email could not be sent. Check SMTP settings and try again.",
       { cause: "public" },
     );
   }
