@@ -1,9 +1,13 @@
+import { connect, init } from "../db.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SMTPServer } from "smtp-server";
 import { sendAccountLink } from "../mail.mjs";
 
 test("account mail identifies SES verification failures without logging private data", async (t) => {
+  const d = connect("sqlite", ":memory:");
+  t.after(() => d.destroy());
+  await init(d);
   const log = t.mock.method(console, "error", () => {});
   const smtp = new SMTPServer({
     disabledCommands: ["AUTH", "STARTTLS"],
@@ -32,7 +36,7 @@ test("account mail identifies SES verification failures without logging private 
     APP_URL: "http://localhost:3000",
   });
   await assert.rejects(
-    sendAccountLink("private@example.org", "invite", "secret-token"),
+    sendAccountLink(d, "private@example.org", "invite", "secret-token"),
     /unverified address/,
   );
   const output = JSON.stringify(log.mock.calls[0].arguments);

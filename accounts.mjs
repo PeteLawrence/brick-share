@@ -60,7 +60,7 @@ async function issue(d, member, send) {
   });
   if (!send) return { fragment: "#reset=" + key, kind };
   try {
-    await sendAccountLink(member.email, kind, key);
+    await sendAccountLink(d, member.email, kind, key);
   } catch (e) {
     await d("passwordLinks").where({ token }).del();
     throw e;
@@ -148,7 +148,7 @@ export async function manage(d, me, a, b) {
       });
     });
     if (send) {
-      await sendAccountLink(email, "invite", key);
+      await sendAccountLink(d, email, "invite", key);
       return { sent: true };
     }
     return { fragment: "?invite=" + key };

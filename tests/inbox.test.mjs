@@ -60,6 +60,20 @@ test("activity, read state, return reminders, delivery retries and privacy", asy
     assert.match(mail[0], /member0@example.invalid/);
     assert.ok(mail[0].replace(/=\r?\n/g, "").includes(r.id));
     assert.ok(!mail[0].includes("keep this out"));
+    await d("mailSuppressions").insert({
+      email: "member0@example.invalid",
+      reason: "Complaint",
+      created: time,
+    });
+    await d("notifications")
+      .where({ id: n.id })
+      .update({ delivery: "queued", due: time });
+    await deliver(d);
+    assert.equal(
+      (await d("notifications").where({ id: n.id }).first()).delivery,
+      "skipped",
+    );
+    assert.equal(mail.length, 1);
     const input = { copy: "c2", trade: r.id };
     await modify(d, "m0", "accept", input);
     await modify(d, "m0", "handover", input);

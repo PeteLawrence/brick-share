@@ -89,6 +89,15 @@ On upgrade back up the database and run `npm ci`, `npm run build` and restart `n
 
 A background worker inside the long-running Next.js Node server checks the database every five seconds. It sends while members are offline and retries failures after 1, 5, 30 and 120 minutes. Server logs report failures without logging message contents or credentials. The notifications table tracks queued, sent, failed and skipped delivery. Sent means that SMTP accepted the message. Delivery requires a running server, not a static export or short-lived serverless function. Historical activities are not emailed during migration. Importing a snapshot skips previously queued mail to avoid resending messages.
 
+### Amazon SES feedback (optional)
+
+1. Create a dedicated standard SNS topic in the SES sending region. Restrict publishing to SES for your sending identity and account. Anyone who can publish to this topic can suppress addresses. Prefer SNS signature version 2.
+2. Set `SES_TOPIC_ARNS` to the full topic ARN (comma-separated for separate bounce and complaint topics). Restart the server. Leave it unset to disable the endpoint.
+3. Subscribe `https://your-host/api/ses` via HTTPS with raw delivery **off**. Allow public POST requests and outbound HTTPS to the regional SNS endpoint. BrickShare verifies signed SNS messages and automatically confirms subscriptions for configured topics in commercial AWS regions.
+4. Configure SES identity bounce and complaint notifications or an SES configuration set SNS event destination. For configuration sets, ensure the sending identity uses that set. Check the subscription is confirmed and test with the SES mailbox simulator.
+
+Permanent bounces and complaints suppress future SMTP sends to each affected address, including invitations and recovery links. Queued alerts are skipped when processed. Transient bounces, deliveries and not-spam feedback leave suppression unchanged. Inbox activity and preferences are unaffected. The database table `mailSuppressions` stores the lower-case address, first reason and timestamp in Unix milliseconds. After verifying the mailbox issue is resolved and the recipient wants email, remove the matching row and check the SES suppression list. Database exports include these rows.
+
 ## Set types
 
 Add sets by LEGO number, name or keyword. The catalogue, collections, photos, loans, offers and alerts show LEGO only. Finish any loans for other types before upgrading. Existing records for disabled types stay in the database and full backups, including their photos and history.

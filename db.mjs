@@ -65,6 +65,7 @@ export const tables = [
   "photos",
   "swaps",
   "notifications",
+  "mailSuppressions",
 ];
 export async function init(d, seed = false) {
   if (!(await d.schema.hasTable("members"))) {
@@ -238,6 +239,12 @@ export async function init(d, seed = false) {
       t.bigInteger("created").notNullable();
     });
   await installInbox(d);
+  if (!(await d.schema.hasTable("mailSuppressions")))
+    await d.schema.createTable("mailSuppressions", (t) => {
+      t.string("email").primary();
+      t.string("reason").notNullable();
+      t.bigInteger("created").notNullable();
+    });
   return d;
 }
 export function database() {

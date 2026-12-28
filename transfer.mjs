@@ -29,6 +29,7 @@ try {
   } else {
     const data = JSON.parse(await readFile(path, "utf8"));
     data.notifications ??= [];
+    data.mailSuppressions ??= [];
     data.friendships ??= [];
     data.swaps ??= [];
     data.passkeys ??= [];

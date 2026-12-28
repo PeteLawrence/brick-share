@@ -30,6 +30,12 @@ function transport() {
   });
 }
 
+function suppressed(d, email) {
+  return d("mailSuppressions")
+    .where({ email: email.trim().toLowerCase() })
+    .first("reason");
+}
+
 export async function deliver(d, now = Date.now()) {
   if (!mailEnabled()) return;
   const pending = await enabledAlerts(d("notifications"), d)
@@ -53,7 +59,7 @@ export async function deliver(d, now = Date.now()) {
     const recipient = await d("members")
       .where({ id: n.member, disabled: 0, emailAlerts: 1 })
       .first();
-    if (!recipient) {
+    if (!recipient || (await suppressed(d, recipient.email))) {
       await job.update({ delivery: "skipped" });
       continue;
     }
@@ -112,9 +118,13 @@ export function startMailer(database) {
 }
 
 // Account links are delivered directly and never written to the notification queue.
-export async function sendAccountLink(email, kind, secret) {
+export async function sendAccountLink(d, email, kind, secret) {
   if (!mailEnabled())
     throw new Error("Email delivery is not configured", { cause: "public" });
+  if (await suppressed(d, email))
+    throw new Error("Email delivery is suppressed for this address", {
+      cause: "public",
+    });
   const url = new URL(process.env.APP_URL);
   if (!["https:", "http:"].includes(url.protocol))
     throw new Error("Check APP_URL", { cause: "public" });

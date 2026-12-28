@@ -7,6 +7,7 @@ data:
   APP_URL: https://brickshare.example.com
   SECURE_COOKIE: "1"
   # SMTP_HOST: smtp.example.com
+  # SES_TOPIC_ARNS: arn:aws:sns:eu-west-1:123456789012:brickshare-feedback
   # SMTP_PORT: "587"
   # SMTP_FROM: brickshare@example.com
 ---
