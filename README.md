@@ -1,6 +1,6 @@
 # BrickShare
 
-A Next.js app for a private group to catalogue LEGO sets, puzzles and other sets, arrange loans and record returns. Permanent one-for-one swaps are separate from temporary loans.
+A Next.js app for a private group to catalogue LEGO sets, arrange loans and record returns. Permanent one-for-one swaps are separate from temporary loans.
 
 See [GHCR publishing and Kubernetes deployment](deploy/README.md) for the GitHub Actions workflow, runtime configuration and cluster setup.
 
@@ -88,25 +88,11 @@ On upgrade back up the database and run `npm ci`, `npm run build` and restart `n
 
 A background worker inside the long-running Next.js Node server checks the database every five seconds. It sends while members are offline and retries failures after 1, 5, 30 and 120 minutes. Server logs report failures without logging message contents or credentials. The notifications table tracks queued, sent, failed and skipped delivery. Sent means that SMTP accepted the message. Delivery requires a running server, not a static export or short-lived serverless function. Historical activities are not emailed during migration. Importing a snapshot skips previously queued mail to avoid resending messages.
 
-## Scan a barcode
+## Set types
 
-Open My Collection → Add set → Scan barcode. Choose Start camera and allow camera access, choose a barcode photo, or type the number. Keep the bars upright inside the frame in good light. Camera access requires HTTPS or localhost. A phone using an HTTP LAN address can use photo or number entry instead. ZXing decodes images locally. Images from the scanner are never uploaded.
+Add sets by LEGO number, name or keyword. The catalogue, collections, photos, loans, offers and alerts show LEGO only. Finish any loans for other types before upgrading. Existing records for disabled types stay in the database and full backups, including their photos and history.
 
-BrickShare validates retail barcode checksums, checks your collection and sets shared by friends and then queries the free UPCitemdb Explorer endpoint on the server. No API key is needed. Supported inputs include EAN-8, UPC-A, EAN-13 and GTIN-14. Leading zeroes are preserved and UPC-A can also match zero-padded EANs. A successful or empty external result is cached for an hour in the server process. The free service has a shared daily quota and shorter rate limits. If unavailable or unmatched, enter the details manually using the same barcode.
-
-Review the proposed title, brand, model, type, description and optional piece count and age before saving. Some fields are inferred from the listing. Choose Next photo when available or Skip photo. Product covers are external HTTPS links and may expire. Loading them contacts the image host. Only use photos you have permission to display. Personal photos take precedence. See https://devs.upcitemdb.com/ and https://www.upcitemdb.com/terms for provider details.
-
-Scanning adds an independently editable item. The LEGO catalogue remains available separately for Rebrickable metadata and building instructions. Barcode search in My Collection and Explore uses the stored digits. On upgrade run npm ci and rebuild, or rebuild with Docker. Catalogue fields are added on startup.
-
-## Puzzles and other sets
-
-In My Collection → Add set, choose Add puzzle or Other set. Choose a type such as Board game, Model kit, Craft kit, Building set or Playset. For any other type choose Other and enter a label such as Train set. Give the item a name. Brand, product number, pieces, minimum age, theme and release year are optional. These entries do not require an API key. LEGO number and keyword searches still use the LEGO catalogue.
-
-Set progress, sharing, completeness and any missing pieces before saving. Open a saved item to add photos. The newest photo becomes its cover. A generic illustration appears until you upload one. Photos remain with the original owner when ownership changes.
-
-Use the Item type filter in My Collection or Explore. Search by type, name, brand, product number, theme or owner. Stats includes a breakdown by type and counts only known piece totals. Loans, requests, swaps and transfers work across all categories. For example, a member can trade a puzzle for a LEGO set.
-
-On upgrade, back up the database, rebuild and restart. Existing catalogue records automatically receive the LEGO type. Export and import include the new fields.
+Each catalogue entry has a string `kind` (default `LEGO`) and a globally unique `code`. Copies reference that code. To introduce another type, use distinct catalogue codes, implement its search, validation and display, then enable its kind in `set-types.mjs`. Keep LEGO-specific metadata and instruction links scoped to LEGO.
 
 ## Transfer ownership
 
@@ -158,7 +144,6 @@ When using Docker, run the transfer command in a one-off service with the same e
 - `npm test` tests SQLite in memory. Set TEST_MYSQL and TEST_POSTGRES to disposable database URLs to run on those engines. The tests create tables and insert fixtures.
 - After building, run `CHROMIUM_PATH=/usr/bin/chromium node tests/browser.mjs` or install Playwright Chromium and omit CHROMIUM_PATH. This uses localhost:3137 and a separate random SQLite file under work/. It checks two isolated accounts, a mobile viewport, invitations, search, lending and password login.
 
-- After building, run `CHROMIUM_PATH=/usr/bin/chromium node tests/scan-browser.mjs` to test camera, photo, manual entry and local reuse on port 3148 with a simulated camera and provider fixture. Set LIVE_UPC=1 to exercise the live service instead. This consumes lookup quota.
 
 - The browser workflow uses a local SMTP test server, checks activity links, reminders and the email opt-out. The inbox tests exercise a temporary SMTP error and retry, so one simulated failure message is expected.
 - After building, run `CHROMIUM_PATH=/usr/bin/chromium node tests/admin-browser.mjs` to test account management, invitations, permissions and password recovery on port 3154 with local SMTP.

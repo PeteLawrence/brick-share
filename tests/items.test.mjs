@@ -1,67 +1,92 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { connect, init, modify, exchange } from "../db.mjs";
-test("puzzles can be requested and swapped for LEGO without changing the original record", async () => {
-  const d = connect("sqlite", ":memory:");
+import { connect, init, modify, exchange, savePhoto } from "../db.mjs";
+import {
+  enabledCodes,
+  enabledCopies,
+  enabledOffers,
+  enabledAlerts,
+} from "../set-types.mjs";
+
+test("disabled catalogue types survive upgrades without appearing in LEGO activity", async () => {
+  const d = await init(connect("sqlite", ":memory:"), true);
   try {
-    await init(d, true);
-    await init(d, true);
     assert.equal((await d("catalog").first()).kind, "LEGO");
-    const puzzle = {
-      title: "Sunset",
+    await d("catalog").insert({
+      code: "legacy",
       kind: "Puzzle",
-      brand: "Lake",
-      product: "P-42",
-      pieces: 500,
-      theme: "Nature",
-      launch: "2020",
-      age: 8,
-      image: "/puzzle.svg",
-    };
-    await d("catalog").insert({ ...puzzle, code: "puzzle" });
+      title: "Sunset",
+      barcode: "123",
+    });
     await d("copies").insert({
       id: "p1",
-      code: "puzzle",
+      code: "legacy",
       owner: "m1",
       sharing: 1,
-      complete: 0,
-      missing: "1 edge piece",
-      build: "Building",
     });
-    await modify(d, "m2", "request", { copy: "p1", message: "Please" });
-    await exchange(d, "m1", "propose", {
-      offered: "p1",
-      wanted: "c2",
-      message: "Trade?",
+    await d("swaps").insert({
+      id: "mixed",
+      offered: "c2",
+      wanted: "p1",
+      sender: "m0",
+      recipient: "m1",
+      status: "Pending",
     });
-    await exchange(d, "m0", "approve", await d("swaps").first());
-    assert.equal(
-      (await d("trades").where({ copy: "p1" }).first()).status,
-      "Declined",
+    await d("trades").insert({
+      id: "hidden",
+      copy: "p1",
+      borrower: "m2",
+      status: "Lent",
+    });
+    await d("notifications").insert(
+      ["hidden", "mixed"].map((activity) => ({
+        id: activity,
+        member: "m1",
+        activity,
+        event: "Pending",
+        created: 1,
+      })),
     );
-    const received = await d("copies")
-      .where({ code: "puzzle", removed: 0 })
-      .first();
-    assert.equal(received.owner, "m0");
-    assert.equal(received.missing, "1 edge piece");
-    assert.equal(received.sharing, 0);
-    assert.equal(received.build, "Building");
-    const edit = {
-      copy: received.id,
-      fields: { sharing: 1 },
-      manual: { ...puzzle, title: "A sunset" },
-    };
-    await assert.rejects(modify(d, "m1", "edit", edit));
-    await modify(d, "m0", "edit", edit);
-    const current = await d("copies").where({ id: received.id }).first();
+    await init(d, true);
     assert.equal(
-      (await d("catalog").where({ code: current.code }).first()).title,
-      "A sunset",
+      await enabledCodes(d).where({ code: "legacy" }).first(),
+      undefined,
     );
+    assert.equal(await enabledCopies(d).where({ id: "p1" }).first(), undefined);
     assert.equal(
-      (await d("catalog").where({ code: "puzzle" }).first()).title,
-      "Sunset",
+      await enabledOffers(d("swaps"), d).where({ id: "mixed" }).first(),
+      undefined,
     );
+    assert.deepEqual(
+      await enabledAlerts(d("notifications"), d).whereIn("activity", [
+        "hidden",
+        "mixed",
+      ]),
+      [],
+    );
+    for (const action of ["request", "edit", "remove"])
+      await assert.rejects(
+        modify(d, "m1", action, { copy: "p1", fields: { sharing: 0 } }),
+        /no longer available/,
+      );
+    await assert.rejects(
+      exchange(d, "m1", "approve", { id: "mixed" }),
+      /unavailable/,
+    );
+    await assert.rejects(
+      exchange(d, "m1", "transfer", {
+        offered: "p1",
+        wanted: null,
+        recipient: "m0",
+      }),
+      /unavailable/,
+    );
+    await assert.rejects(savePhoto(d, "m1", "p1", "test"));
+    assert.equal(
+      (await d("catalog").where({ code: "legacy" }).first()).barcode,
+      "123",
+    );
+    assert.equal((await d("copies").where({ id: "p1" }).first()).removed, 0);
   } finally {
     await d.destroy();
   }

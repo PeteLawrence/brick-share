@@ -1,3 +1,4 @@
+import { enabledCodes, enabledCopies } from "./set-types.mjs";
 import { installFriends, requireFriend } from "./friendships.mjs";
 import { installInbox, changeStatus, record } from "./notifications.mjs";
 import knex from "knex";
@@ -116,7 +117,7 @@ export async function init(d, seed = false) {
         t.bigInteger("expires");
       });
   }
-  // Existing Rebrickable rows are LEGO sets. Manual entries have independent catalogue IDs.
+  // Older catalogues predate kind. Keep type-specific metadata intact on upgrade.
   for (const field of ["kind", "brand", "product", "barcode"]) {
     if (!(await d.schema.hasColumn("catalog", field)))
       await d.schema.alterTable("catalog", (t) =>
@@ -255,6 +256,7 @@ export async function modify(d, me, a, b) {
   return d.transaction(async (t) => {
     // Serialize edits, reservations and handovers per physical copy before reading state.
     const changed = await t("copies")
+      .whereIn("code", enabledCodes(t))
       .where({ id: b.copy, removed: 0 })
       .increment("revision");
     check(changed, "Set no longer available");
@@ -275,26 +277,6 @@ export async function modify(d, me, a, b) {
         !active || (a === "edit" && b.fields.sharing === item.sharing),
         "Finish the reservation or loan first",
       );
-      if (a === "edit" && b.manual) {
-        const original = await t("catalog").where({ code: item.code }).first();
-        check(original.kind !== "LEGO", "Use catalogue settings for LEGO sets");
-        if (Object.keys(b.manual).some((k) => original[k] !== b.manual[k])) {
-          check(
-            !active,
-            "Finish the reservation or loan before changing item details",
-          );
-          // Keep the previous owner's archived copy unchanged after a transfer.
-          if (
-            await t("copies")
-              .where({ code: item.code })
-              .whereNot({ id: item.id })
-              .first()
-          ) {
-            b.fields.code = uid();
-            await t("catalog").insert({ code: b.fields.code, ...b.manual });
-          } else await t("catalog").where({ code: item.code }).update(b.manual);
-        }
-      }
       if (a === "remove") await t("photos").where({ copy: item.id }).del();
       if (a === "remove" || !b.fields.sharing)
         await update(pending(), "Declined");
@@ -379,6 +361,11 @@ export async function exchange(d, me, action, input) {
   check(s && s.offered !== s.wanted, "Invalid exchange");
   return d.transaction(async (t) => {
     const now = Date.now();
+    const ids = [s.offered, s.wanted].filter(Boolean);
+    check(
+      (await enabledCopies(t).whereIn("id", ids)).length === ids.length,
+      "One of the sets is unavailable",
+    );
     if (action === "withdraw" || action === "reject") {
       check(me === (action === "withdraw" ? s.sender : s.recipient));
       check(
@@ -402,7 +389,7 @@ export async function exchange(d, me, action, input) {
     }
     // A null wanted copy represents a one-way transfer initiated by the owner.
     const transfer = s.wanted === null;
-    const ids = transfer ? [s.offered] : [s.offered, s.wanted].sort();
+    ids.sort();
     // Lock in stable order before checking either copy, even for reciprocal offers.
     for (const id of ids)
       check(
@@ -508,6 +495,7 @@ export async function savePhoto(d, me, copy, content) {
   return d.transaction(async (t) => {
     check(
       await t("copies")
+        .whereIn("code", enabledCodes(t))
         .where({ id: copy, owner: me, removed: 0 })
         .increment("revision"),
     );

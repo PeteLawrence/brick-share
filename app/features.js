@@ -14,11 +14,9 @@ import {
   Trash2,
 } from "lucide-react";
 
-import { identifier, stage, progress, stages } from "./items";
+import { identifier } from "./items";
 export function Stats({ mine, history, me, swaps, photos, open }) {
   const themes = new Map();
-  const types = new Map();
-  for (const i of mine) types.set(i.kind, (types.get(i.kind) || 0) + 1);
   for (const i of mine)
     if (i.theme) themes.set(i.theme, (themes.get(i.theme) || 0) + 1);
   const biggest = mine
@@ -68,9 +66,7 @@ export function Stats({ mine, history, me, swaps, photos, open }) {
           {bars(
             "Collection progress",
             ["Built", "Building", "Unbuilt"].map((label, k) => [
-              types.size === 1 && types.has("LEGO")
-                ? label
-                : progress[stages.indexOf(label)],
+              label,
               mine.filter((i) => i.build === label).length,
               ["#18a876", "#f7b733", "#97a6bc"][k],
             ]),
@@ -105,11 +101,6 @@ export function Stats({ mine, history, me, swaps, photos, open }) {
               </div>
             </button>
           )}
-          {types.size > 0 &&
-            bars(
-              "Sets by type",
-              [...types].sort((a, b) => b[1] - a[1]),
-            )}
           {themes.size ? (
             bars(
               "Sets by theme",
@@ -248,7 +239,7 @@ function Pair({ give, get }) {
           {!i.activityOnly && (
             <>
               <small>
-                {identifier(i)} · {stage(i)}
+                {identifier(i)} · {i.build}
               </small>
               <small>
                 {i.complete
@@ -294,7 +285,7 @@ export function SwapForm({ wanted, choices, person, act }) {
           <option value="">Choose your set</option>
           {choices.map((i, k) => (
             <option key={i.id} value={i.id}>
-              {i.title} · {stage(i)} · Copy {k + 1}
+              {i.title} · {i.build} · Copy {k + 1}
             </option>
           ))}
         </select>
