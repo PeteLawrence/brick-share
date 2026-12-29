@@ -1,3 +1,11 @@
+import { browseCatalogue, catalogueFilters } from "../../catalogue.mjs";
+import {
+  beginImport,
+  populate,
+  partsFor,
+  minifigsFor,
+  searchSpares,
+} from "../../inventory.mjs";
 async function preparePhoto(data) {
   const bytes = Buffer.from(z.string().max(11200000).parse(data), "base64");
   check(bytes.length <= 8388608, "Use a photo under 8 MB");
@@ -68,56 +76,9 @@ const text = z.string().trim().max(1500),
   pass = z.string().min(10, "Use at least 10 characters").max(150);
 const fields = z.object({
   sharing: z.number().int().min(0).max(2),
-  complete: z.number().int().min(0).max(1),
-  missing: text,
   notes: text,
   build: z.enum(["Unbuilt", "Building", "Built"]),
 });
-const key = process.env.REBRICKABLE_API_KEY;
-async function remote(d, q) {
-  try {
-    let path = "sets/?page_size=30&search=" + encodeURIComponent(q);
-    if (/^\d+(-\d+)?$/.test(q))
-      path = "sets/" + q + (q.includes("-") ? "" : "-1") + "/";
-    const res = await fetch("https://rebrickable.com/api/v3/lego/" + path, {
-      headers: { Authorization: "key " + key },
-      signal: AbortSignal.timeout(7000),
-      cache: "no-store",
-    });
-    if (res.status === 404) return {};
-    if (!res.ok) throw Error();
-    const data = await res.json();
-    if (!globalThis.themeNames) {
-      const themes = await fetch(
-        "https://rebrickable.com/api/v3/lego/themes/?page_size=1000",
-        {
-          headers: { Authorization: "key " + key },
-          signal: AbortSignal.timeout(4500),
-        },
-      )
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null);
-      if (themes)
-        globalThis.themeNames = new Map(
-          themes.results.map((x) => [x.id, x.name]),
-        );
-    }
-    const list = (data.results || [data]).map((x) => ({
-      code: x.set_num,
-      title: x.name,
-      theme: globalThis.themeNames?.get(x.theme_id) || "LEGO",
-      pieces: x.num_parts,
-      launch: String(x.year),
-      age: null,
-      image: x.set_img_url || "",
-    }));
-    if (list.length)
-      await d("catalog").insert(list).onConflict("code").ignore();
-    return { codes: list.map((x) => x.code) };
-  } catch {
-    return { warning: "Live catalogue unavailable. Showing cached matches." };
-  }
-}
 async function run(req) {
   check(req.headers.get("x-brick") === "1");
   const b = await req.json(),
@@ -385,7 +346,6 @@ async function run(req) {
         admin: !!me.isAdmin,
         management: me.isAdmin ? await adminView(t) : undefined,
         members,
-        live: !!key,
         demo,
         demoMembers: demo ? await t("members").select("id", "name") : undefined,
         items: items.map((i) => {
@@ -399,6 +359,17 @@ async function run(req) {
             };
           return {
             ...i,
+            shortages: undefined,
+            missingParts: i.complete
+              ? undefined
+              : JSON.parse(i.shortages || "[]").map(
+                  ({ missing, color, num, spare }) => ({
+                    missing,
+                    color,
+                    num,
+                    spare,
+                  }),
+                ),
             notes: owned ? i.notes : undefined,
           };
         }),
@@ -408,23 +379,121 @@ async function run(req) {
       };
     });
   }
+  if (a === "catalogueFilters") {
+    check(me.isAdmin && !demo);
+    return catalogueFilters(
+      d,
+      z.enum(["sets", "parts", "figures"]).parse(b.kind),
+    );
+  }
+  if (a === "browseCatalogue") {
+    check(me.isAdmin && !demo);
+    return browseCatalogue(
+      d,
+      z
+        .object({
+          kind: z.enum(["sets", "parts", "figures", "colours"]),
+          id: name.optional(),
+          spareOnly: z.boolean().optional(),
+          filters: z
+            .object({
+              theme: z.string().min(1).max(255),
+              year: z.string().regex(/^\d{4}$/),
+              minPieces: z.number().int().min(0).max(9999999),
+              maxPieces: z.number().int().min(0).max(9999999),
+              colour: z.string().regex(/^-?\d+$/),
+              relationship: z.enum(["A", "M", "P", "T"]),
+              appearances: z.enum(["one", "multiple"]),
+            })
+            .partial()
+            .optional(),
+          q: text.max(100).optional(),
+          page: z.number().int().min(0).max(100000).optional(),
+        })
+        .parse(b),
+    );
+  }
+  if (a === "refreshInventory" || a === "inventoryStatus") {
+    check(me.isAdmin && !demo);
+    if (a === "refreshInventory") {
+      const job = await beginImport(d);
+      check(job, "An import is already running");
+      after(async () => {
+        await populate(d, job).catch(console.error);
+      });
+    }
+    const { updated, status, job, started } = await d("imports").first(
+      "updated",
+      "status",
+      "job",
+      "started",
+    );
+    return {
+      updated,
+      status,
+      running: !!job && Date.now() - Number(started) < 3600000,
+    };
+  }
+  if (["parts", "spares", "markPart", "attachAlternate"].includes(a)) {
+    const copy = name.parse(b.copy);
+    if (a === "attachAlternate") {
+      await modify(d, me.id, a, {
+        copy,
+        key: text.parse(b.key),
+        alternate: text.nullable().parse(b.alternate),
+      });
+      return {};
+    }
+    if (a === "markPart") {
+      await modify(d, me.id, a, {
+        copy,
+        key: text.parse(b.key),
+        quantity: z.number().int().nonnegative().parse(b.quantity),
+      });
+      return {};
+    }
+    const item = await d("copies")
+      .where({ id: copy, owner: me.id, removed: 0 })
+      .whereIn("code", enabledCodes(d))
+      .first();
+    check(item);
+    return a === "parts"
+      ? { parts: await partsFor(d, item) }
+      : await searchSpares(
+          d,
+          item,
+          text.parse(b.key),
+          z
+            .object({
+              colour: z.enum(["exact", "similar", "ignore"]).optional(),
+              prints: z.boolean().optional(),
+              moulds: z.boolean().optional(),
+              alternates: z.boolean().optional(),
+            })
+            .parse(b.options ?? {}),
+        );
+  }
+  if (a === "minifigs") {
+    const code = name.parse(b.code);
+    check(await enabledCodes(d).where({ code }).first());
+    return { figures: await minifigsFor(d, code) };
+  }
   if (a === "search") {
     const q = text.max(100).parse(b.q).toLowerCase().replace(/^#/, "");
-    let result = {};
-    if (key && q.length >= 2) {
-      limit("remote", 40);
-      result = await remote(d, q);
+    const query = d("catalog").where({ kind: "LEGO" });
+    for (const word of q.split(/\s+/).filter(Boolean)) {
+      const pattern = "%" + word.replace(/[!%_]/g, "!$&") + "%";
+      query.where((group) => {
+        for (const col of ["code", "title", "theme"])
+          group.orWhereRaw("lower(??) like ? escape '!'", [col, pattern]);
+      });
     }
-    const matches = (await d("catalog").where({ kind: "LEGO" })).filter(
-      (x) =>
-        result.codes?.includes(x.code) ||
-        q
-          .split(/\s+/)
-          .every((w) =>
-            (x.code + " " + x.title + " " + x.theme).toLowerCase().includes(w),
-          ),
-    );
-    return { results: matches.slice(0, 60), warning: result.warning };
+    if (q)
+      query.orderByRaw("case when lower(code) in (?,?) then 0 else 1 end", [
+        q,
+        q + "-1",
+      ]);
+    return { results: await query.orderBy("title").limit(60) };
   }
   if (a === "metadata") {
     check(me.isAdmin);
@@ -461,7 +530,6 @@ async function run(req) {
   }
   if (a === "edit" || a === "add") {
     b.fields = fields.parse(b.fields);
-    if (b.fields.complete) b.fields.missing = "";
     check(!b.manual && !b.manualPhoto, "Choose a LEGO set from the catalogue");
     if (a === "add") {
       await d.transaction(async (t) => {
@@ -475,6 +543,9 @@ async function run(req) {
           owner: me.id,
           code,
           ...b.fields,
+          complete: 1,
+          missing: "",
+          shortages: "[]",
           created: Date.now(),
         });
       });

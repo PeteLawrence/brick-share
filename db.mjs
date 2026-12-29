@@ -1,3 +1,4 @@
+import { installInventory, partsFor, alternativesFor } from "./inventory.mjs";
 import { enabledCodes, enabledCopies } from "./set-types.mjs";
 import { installFriends, requireFriend } from "./friendships.mjs";
 import { installInbox, changeStatus, record } from "./notifications.mjs";
@@ -67,6 +68,13 @@ export const tables = [
   "notifications",
   "mailSuppressions",
 ];
+export async function clearConditionNotes(d) {
+  // Only structured shortages can establish that a copy is incomplete.
+  await d("copies")
+    .whereNull("shortages")
+    .update({ missing: "", complete: 1, shortages: "[]" });
+}
+
 export async function init(d, seed = false) {
   if (!(await d.schema.hasTable("members"))) {
     await d.schema
@@ -145,6 +153,8 @@ export async function init(d, seed = false) {
       t.text("message");
       t.bigInteger("updated");
     });
+  await installInventory(d);
+  await clearConditionNotes(d);
   await installFriends(d);
   await d("catalog").insert(starter).onConflict("code").ignore();
   if (seed && !(await d("members").first()))
@@ -184,8 +194,9 @@ export async function init(d, seed = false) {
             "Unbuilt",
           ][i % 9],
           sharing: +![1, 6, 8, 11, 14].includes(i),
-          complete: +(i !== 7),
-          missing: i === 7 ? "Two grey roof tiles" : "",
+          complete: 1,
+          missing: "",
+          shortages: "[]",
           notes: "",
           created: Date.now() - i * 10000,
         });
@@ -271,6 +282,61 @@ export async function modify(d, me, a, b) {
     check(changed, "Set no longer available");
     const item = await t("copies").where({ id: b.copy }).first();
     const owner = me === item.owner;
+    if (a === "markPart" || a === "attachAlternate") {
+      check(owner);
+      const parts = await partsFor(t, item);
+      const part = parts.find((p) => p.key === b.key);
+      if (a === "attachAlternate") {
+        check(part?.missing, "This part is no longer missing");
+        if (b.alternate === null) delete part.alternate;
+        else {
+          const candidates = await alternativesFor(t, part, {
+            colour: "ignore",
+            prints: true,
+            moulds: true,
+            alternates: true,
+          });
+          const choice = candidates?.get(b.alternate);
+          check(choice?.reasons.length, "Choose a valid alternate");
+          part.alternate = choice;
+        }
+        await t("copies")
+          .where({ id: item.id })
+          .update({
+            shortages: JSON.stringify(parts.filter((p) => p.missing)),
+          });
+        return;
+      }
+      check(
+        part &&
+          Number.isInteger(b.quantity) &&
+          b.quantity >= 0 &&
+          b.quantity <= part.qty,
+        "Check the available quantity",
+      );
+      part.missing = b.quantity;
+      const missing = parts.filter((p) => p.missing);
+      await closeOffers(t, [item.id], me);
+      await t("copies")
+        .where({ id: item.id })
+        .update({
+          shortages: JSON.stringify(missing),
+          complete: +!missing.length,
+          missing: missing
+            .map(
+              (p) =>
+                p.missing +
+                " × " +
+                p.color +
+                " " +
+                p.num +
+                (p.spare ? " (spare)" : ""),
+            )
+            .join(", ")
+            .slice(0, 4000),
+        });
+      return;
+    }
     const trades = t("trades").where({ copy: item.id });
     const active = await trades
       .clone()
@@ -486,7 +552,7 @@ export async function exchange(d, me, action, input) {
     );
     // Preserve prior ownership records for loan history and private photos.
     await t("copies").whereIn("id", ids).update({ removed: 1 });
-    for (const { code, build, complete, missing, owner } of copies) {
+    for (const { code, build, complete, missing, shortages, owner } of copies) {
       await t("copies").insert({
         id: uid(),
         owner: owner === me ? s.sender : me,
@@ -494,6 +560,7 @@ export async function exchange(d, me, action, input) {
         build,
         complete,
         missing,
+        shortages,
         notes: "",
         sharing: 0,
         created: now,

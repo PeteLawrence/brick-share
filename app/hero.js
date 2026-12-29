@@ -1,7 +1,8 @@
-export function Hero({ title, stats }) {
+export function Hero({ title, stats, eyebrow, artwork }) {
   return (
-    <div className="hero">
+    <div className={artwork ? "hero itemHero" : "hero"}>
       <div>
+        {eyebrow && <div className="heroEyebrow">{eyebrow}</div>}
         <h1>{title}</h1>
         <div className="stats">
           {stats.map(([Icon, value, label]) => (
@@ -12,7 +13,7 @@ export function Hero({ title, stats }) {
           ))}
         </div>
       </div>
-      <img src="/bricks.webp" alt="" />
+      {artwork || <img src="/bricks.webp" alt="" />}
     </div>
   );
 }

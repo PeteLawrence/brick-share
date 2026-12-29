@@ -6,7 +6,7 @@ const features = [
   [
     Boxes,
     "Catalogue your sets",
-    "Search by name, theme or set number in My Collection. Record the condition and build progress of each copy, even if you own the same set twice.",
+    "Search by name, theme or set number in My Collection. Record missing pieces and build progress of each copy, even if you own the same set twice.",
   ],
   [
     Users,

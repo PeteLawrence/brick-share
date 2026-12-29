@@ -8,7 +8,6 @@ services:
     environment:
       DATABASE_PROVIDER: ${DATABASE_PROVIDER:-sqlite}
       DATABASE_URL: ${DATABASE_URL:-file:./data/brickshare.db}
-      REBRICKABLE_API_KEY: ${REBRICKABLE_API_KEY:-}
       SECURE_COOKIE: ${SECURE_COOKIE:-0}
       APP_URL: ${APP_URL:-}
       SMTP_HOST: ${SMTP_HOST:-}

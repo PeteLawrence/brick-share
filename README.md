@@ -19,9 +19,9 @@ Docker users can run `docker compose up --build -d` instead of installing Node. 
 
 1. Open http://localhost:3000 in a trusted environment. The first visitor who completes registration becomes administrator. Do this before making the app reachable by others.
 2. Open the account menu → User Management and choose Invite member or Create user. Use the address other members can reach when generating private links.
-3. Use My Collection → Add set. Search by name, theme or set number. Select a result and choose sharing, condition and build status. Add the same set again for a separate copy.
+3. Use My Collection → Add set. Search by name, theme or set number. Select a result and choose sharing and build status. Add the same set again for a separate copy.
 4. Open Friends and exchange friend codes with people you know. Send a request using their code. Once they accept, Explore shows their For sharing and Not for sharing sets. Only For sharing sets can be requested or lent. Hidden sets are visible only to their owner, including in activity history. Only the owner can see private notes.
-5. Accept requests under Requests, then mark the physical handover. Or open an available set and choose Lend set directly. Use Loans to confirm returns. Edit condition after inspecting the returned set.
+5. Accept requests under Requests, then mark the physical handover. Or open an available set and choose Lend set directly. Use Loans to confirm returns. Review missing pieces after inspecting the returned set.
 6. Change your password in Settings by supplying your current and new passwords. If you forget it, use Forgot password? on the sign-in screen when email delivery is configured.
 
 For a group deployment, run one app instance behind an HTTPS reverse proxy, set SECURE_COOKIE=1, persist data and keep backups. The app uses scrypt password hashing, 30-day revocable session cookies, and process-local rate limits. Do not expose the database directly to the internet. Use TLS for remote database connections.
@@ -108,14 +108,14 @@ Each catalogue entry has a string `kind` (default `LEGO`) and a globally unique 
 
 1. In My Collection, open a set and select **Transfer ownership**. Pick a friend, add an optional message and send the transfer. No set is required in return. You can transfer a non-shareable copy, but a reservation or loan must finish first.
 2. The recipient chooses **Accept transfer** or **Decline** in Requests → Incoming. Until acceptance, you retain ownership and can withdraw under Requests → Outgoing. Editing, reserving, lending, swapping or removing the copy expires the transfer.
-3. Acceptance permanently moves the copy into the recipient’s collection and closes competing requests and offers. The build and condition details follow the set. Sharing resets to Not for sharing. Prior loan records, private notes and photos stay with the previous owner. Both members can see the outcome under Requests → History.
+3. Acceptance permanently moves the copy into the recipient’s collection and closes competing requests and offers. The build and missing-piece details follow the set. Sharing resets to Not for sharing. Prior loan records, private notes and photos stay with the previous owner. Both members can see the outcome under Requests → History.
 
 ## Stats, photos and swaps
 
 - Stats shows your set and piece totals, build progress, completeness, theme breakdown, largest set, sharing history, completed exchanges and personal photo gallery.
-- Open one of your sets and choose Add photo. Each copy can hold eight JPEG, PNG or WebP photos of up to 8 MB and 50 megapixels each. Friends can view photos on sets marked For sharing. Tap a thumbnail to expand it or delete your photo. The server strips metadata and saves a resized WebP in the database. Allow at least 12 MB request bodies on the reverse proxy for base64 uploads. Removing a set deletes its photos.
+- Existing set photos remain available. Friends can view photos on sets marked For sharing. Tap a thumbnail to expand it or delete your photo. Removing a set deletes its photos.
 - Open another member’s available set in Explore and choose Propose permanent swap. Offer one of your available sets. Both must be marked For sharing. The offer is your consent to transfer ownership if accepted. Withdraw it under Swaps → Outgoing before acceptance if you change your mind.
-- The recipient can decline or review and confirm in Swaps → Incoming. Confirmation exchanges both sets immediately. Arrange physical delivery directly. Build and condition details transfer, and sharing resets to Not for sharing. Notes, photos and previous loan history do not transfer. Previous photos are accessible privately from Stats. Completed exchanges appear in Swaps → History.
+- The recipient can decline or review and confirm in Swaps → Incoming. Confirmation exchanges both sets immediately. Arrange physical delivery directly. Build and missing-piece details transfer, and sharing resets to Not for sharing. Notes, photos and previous loan history do not transfer. Previous photos are accessible privately from Stats. Completed exchanges appear in Swaps → History.
 - Editing, reserving, lending or removing a copy expires its pending swaps. Confirming an exchange expires competing offers and declines outstanding borrowing requests for both copies.
 - When upgrading, back up your database first. Reinstall dependencies and rebuild, or rebuild the Docker image. New tables are created automatically on first use. Exports now include photos and swaps.
 
@@ -127,7 +127,24 @@ On Linux or macOS run `npm run demo` after building, with port 3000 free. This e
 
 32 starter sets include local images from Rebrickable (https://cdn.rebrickable.com/media/sets/SETNUMBER-1.jpg). Images and LEGO trademarks belong to their respective owners. This independent app is not affiliated with the LEGO Group or Rebrickable. Check provider usage and image rights before distribution or public use.
 
-For live searches obtain a key at https://rebrickable.com/api/ and set REBRICKABLE_API_KEY in .env. Restart the server. Only the server receives the key. A search of at least two characters checks Rebrickable and stores results locally. Numeric searches use the default -1 variant unless you specify another. Remote images still require internet access. Local matches remain available during service outages. Live results usually include a release year, not an exact date or age. The administrator can use Edit catalogue details on a set to enter verified theme, minimum age and launch date for all copies. Starter dates are general release dates and may vary by market.
+### Parts and catalogue updates
+
+Administrators can browse **Account → Catalogue** at `/catalogue`. Search Sets, Parts and Minifigures. Each tab’s header shows catalogue-wide totals. The result count below changes with search and filters. Select **Filters** to narrow sets by theme, release year and piece count, or parts by colour and related parts. Minifigures can be filtered by their piece count, number of set appearances and the theme and release year of a set containing them. **Clear filters** keeps the search text. Set and part cards link directly to pages such as `/catalogue/sets/21338-1` and `/catalogue/parts/3001`. Part details list alternates, available colours and sets containing that exact part number. Quantities combine all colours and include components of minifigures and bundled sets. Sets containing only spare copies appear under **Spare only**. Existing inventories are indexed locally the first time a part is opened. Open a set to explore its parts, spares and figures, a part to compare variants and colours, or a minifigure to see which sets include it. The browser reads the current import and does not change personal collections. The old `/inventory-refresh` path redirects here.
+
+Open **Account → Catalogue → Inventory refresh → Refresh inventory** as an administrator after setup and periodically for new releases. The server reads the [Rebrickable downloads](https://rebrickable.com/downloads/) from cdn.rebrickable.com. No API key is needed. Keep the server running until the status shows the imported set count. The job needs temporary disk space and room for both the previous and new inventories. It adds new catalogue records and preserves existing catalogue details including administrator edits. Set search runs against the local database. Remote pictures still require internet access.
+
+Choose **View minifigures** in set details to see minifigure pictures, names, numbers, piece counts and quantities when listed. Refresh inventory once after upgrading to populate these details.
+
+Open a copy in **My Collection → View parts**. Search by number, name or colour. Use + and − to record missing quantities, including absent spares. The complete/incomplete indicator follows those quantities. Upgrading discards old free-text condition notes and resets copies without tracked shortages to complete. Private notes are preserved. Changing missing pieces closes pending swap and transfer offers.
+
+Select **Missing → Find spares** on a part to check other copies you own. The search starts with exact part and colour IDs. It excludes spares already marked missing. Run **Refresh inventory** after upgrading to import part relationships.
+
+Choose **Similar** for nearby colours with matching transparency or **Any colour** to ignore colour. Similarity uses a distance of at most 65 in 8-bit RGB space, an approximation that can differ from Rebrickable. Independently enable prints and patterns, mould variations or alternate parts. Check compatibility before building. The search follows at most one alternate link because substitutions may depend on the build.
+
+Use **Attach** on a suggested spare or open **Other catalogue options** to save a reference even when you own no matching spare. Each missing entry can have one reference. Replace or remove it at any time. It survives catalogue refreshes and clears when the missing quantity reaches zero. Attaching leaves the original missing and does not consume or reserve a spare.
+
+The importer uses the highest inventory version for each set and expands minifigures and nested sets. A refresh keeps missing entries even if they disappear from the new inventory. Portable exports include per-copy records. Run Refresh inventory again after restoring a portable export to rebuild the parts cache.
+
 
 ## Storage and transfer
 
