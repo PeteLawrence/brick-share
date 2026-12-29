@@ -1,4 +1,5 @@
 "use client";
+import { Inventory, Catalogue, Minifigures } from "./inventory";
 import { readRoute, routeUrl } from "./routes.mjs";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -29,6 +30,8 @@ import {
   EyeOff,
   HandHeart,
   Blocks,
+  PersonStanding,
+  Pencil,
   BrickWall,
   ArrowUpDown,
   Settings,
@@ -38,6 +41,8 @@ import {
   PackageOpen,
   ShieldCheck,
   LayoutDashboard,
+  BookOpen,
+  Shuffle,
 } from "lucide-react";
 
 import { Gallery, Stats, Swaps, SwapForm } from "./features";
@@ -66,7 +71,7 @@ const empty = {
   theme: "",
   build: "",
   status: "",
-  condition: "",
+  completeness: "",
   owner: "",
 };
 const num = (i) => i.code.replace(/-1$/, "");
@@ -195,6 +200,33 @@ function Modal({ title, close, children }) {
     </dialog>
   );
 }
+function Completeness({ item }) {
+  if (item.complete) return <p>Complete</p>;
+  const parts = item.missingParts || [];
+  const count = parts.reduce((sum, p) => sum + p.missing, 0);
+  return (
+    <details className="missingParts">
+      <summary>
+        Incomplete ·{" "}
+        {count
+          ? count + " missing " + (count === 1 ? "piece" : "pieces")
+          : "Missing pieces"}
+      </summary>
+      {parts.length ? (
+        <ul>
+          {parts.map((p) => (
+            <li key={JSON.stringify([p.num, p.color, p.spare])}>
+              {p.missing} × {p.color} {p.num}
+              {p.spare ? " (spare)" : ""}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>{item.missing || "Missing pieces unspecified"}</p>
+      )}
+    </details>
+  );
+}
 function Details({ i }) {
   return (
     <>
@@ -216,27 +248,58 @@ function Details({ i }) {
             })
           : i.launch}
       </p>
-      <a
-        target="_blank"
-        rel="noreferrer"
-        href={"https://www.lego.com/service/buildinginstructions/" + num(i)}
-      >
-        Building instructions ↗
-      </a>
     </>
+  );
+}
+function BuildLinks({ i }) {
+  const slug = i.title
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  const url =
+    "https://rebrickable.com/sets/" +
+    encodeURIComponent(i.code) +
+    "/" +
+    (slug ? slug + "/" : "") +
+    "#alt_builds";
+  return (
+    <div className="buildLinks" role="group" aria-label="Building resources">
+      <a
+        className="outline"
+        target="_blank"
+        rel="noopener noreferrer"
+        href={
+          "https://www.lego.com/service/buildinginstructions/" +
+          encodeURIComponent(num(i))
+        }
+      >
+        <BookOpen /> Building instructions
+      </a>
+      <a
+        className="outline"
+        target="_blank"
+        rel="noopener noreferrer"
+        href={url}
+        title="View alternate builds on Rebrickable"
+      >
+        <Shuffle /> Alternate builds
+      </a>
+    </div>
   );
 }
 function Editor({ i, save, active, remove }) {
   const [f, set] = useState({
     sharing: i.sharing ?? 0,
     build: i.build || "Unbuilt",
-    complete: i.complete ?? 1,
-    missing: i.missing || "",
+
     notes: i.notes || "",
   });
   return (
     <>
       <Details i={i} />
+      <BuildLinks i={i} />
       <form
         className="form"
         onSubmit={(e) => {
@@ -257,21 +320,6 @@ function Editor({ i, save, active, remove }) {
             choices={[statuses[0], statuses[1], statuses[4]]}
             change={(v) => set({ ...f, sharing: sharingLabels.indexOf(v) })}
           />
-        )}
-        <Select
-          label="Condition"
-          choices={["Complete", "Incomplete"]}
-          value={f.complete ? "Complete" : "Incomplete"}
-          change={(v) => set({ ...f, complete: +(v === "Complete") })}
-        />
-        {!f.complete && (
-          <label>
-            Missing pieces
-            <textarea
-              value={f.missing}
-              onChange={(e) => set({ ...f, missing: e.target.value })}
-            />
-          </label>
         )}
         <label>
           Private notes
@@ -294,7 +342,7 @@ function Editor({ i, save, active, remove }) {
     </>
   );
 }
-function Finder({ live, pick }) {
+function Finder({ pick }) {
   const [q, Q] = useState(""),
     [data, D] = useState(null);
   useEffect(() => {
@@ -324,12 +372,7 @@ function Finder({ live, pick }) {
           onChange={(e) => Q(e.target.value)}
         />
       </div>
-      <p>
-        {data?.warning ||
-          (live
-            ? "Search the Rebrickable catalogue"
-            : "Local catalogue · Add a Rebrickable API key on the server for live search.")}
-      </p>
+      <p>{data?.warning || "Search the local LEGO catalogue"}</p>
       <div className="results">
         {!data
           ? "Searching…"
@@ -374,8 +417,7 @@ function Auth({ data, act }) {
         {(data.demo || !reg) && (
           <p>
             Catalogue your LEGO sets, see what your friends have, and arrange
-            loans or swaps.{" "}
-            <a href="/how-it-works">How BrickShare works</a>
+            loans or swaps. <a href="/how-it-works">How BrickShare works</a>
           </p>
         )}
         {data.demo ? (
@@ -448,7 +490,11 @@ function Auth({ data, act }) {
 import { Inbox as NotificationInbox, useAlerts } from "./inbox";
 export default function Home() {
   const [data, D] = useState(null),
-    [{ page, owner, tab }, setRoute] = useState({ page: 0, owner: "", tab: 0 }),
+    [{ page, owner, tab, entry }, setRoute] = useState({
+      page: 0,
+      owner: "",
+      tab: 0,
+    }),
     [q, Q] = useState(""),
     [filter, F] = useState(empty),
     [sort, S] = useState("Recently added"),
@@ -716,7 +762,7 @@ export default function Home() {
           v ===
             (k === "status"
               ? status(i)
-              : k === "condition"
+              : k === "completeness"
                 ? i.complete
                   ? "Complete"
                   : "Incomplete"
@@ -770,6 +816,8 @@ export default function Home() {
   const setPanel = [
     "Set details",
     "Manage set",
+    "Parts",
+    "Minifigures",
     "Edit set",
     "Remove set",
     "Lend set",
@@ -911,6 +959,12 @@ export default function Home() {
                     <button onClick={() => go(8)}>
                       <ShieldCheck />
                       User Management
+                    </button>
+                  )}
+                  {data.admin && !data.demo && (
+                    <button onClick={() => go(9)}>
+                      <BookOpen />
+                      Catalogue
                     </button>
                   )}
                   <button onClick={() => go(7)}>
@@ -1163,7 +1217,23 @@ export default function Home() {
                 )}
               </div>
             )}
-            {page === 8 ? (
+            {page === 9 ? (
+              data.admin && !data.demo ? (
+                <Catalogue
+                  api={api}
+                  tab={tab}
+                  entry={entry}
+                  changeTab={B}
+                  onNavigate={restoreRoute}
+                />
+              ) : (
+                <p>
+                  {data.demo
+                    ? "Inventory refresh is unavailable in demo mode."
+                    : "Administrator access required."}
+                </p>
+              )
+            ) : page === 8 ? (
               data.admin ? (
                 <Management {...{ data, M, act, Avatar }} />
               ) : (
@@ -1494,6 +1564,20 @@ export default function Home() {
       {showPanel && (
         <Modal key={panel} title={panel} close={() => M("")}>
           {feedback}
+          {["Parts", "Minifigures"].includes(panel) && (
+            <>
+              <button
+                onClick={() => M(i.owner === me ? "Manage set" : "Set details")}
+              >
+                ← {i.title}
+              </button>
+              {panel === "Parts" ? (
+                <Inventory key={i.id} api={api} item={i} refresh={refresh} />
+              ) : (
+                <Minifigures key={i.code} api={api} code={i.code} />
+              )}
+            </>
+          )}
           {panel === "Remove friend" && (
             <div className="form">
               <p>
@@ -1520,7 +1604,7 @@ export default function Home() {
               )}
               {filterRow("Availability", "status", statuses)}
               {filterRow("Build status", "build", builds)}
-              {filterRow("Condition", "condition", ["Complete", "Incomplete"])}
+              {filterRow("Parts", "completeness", ["Complete", "Incomplete"])}
               {page === 1 && filterRow("Owner", "owner", [mine, ...friends])}
               <div className="between">
                 <button onClick={() => F(empty)}>Reset filters</button>
@@ -1531,10 +1615,7 @@ export default function Home() {
             </div>
           )}
           {panel === "Add a set" && (
-            <Finder
-              live={data.live}
-              pick={(x) => open(x, "Add to collection")}
-            />
+            <Finder pick={(x) => open(x, "Add to collection")} />
           )}
           {["Edit set", "Add to collection"].includes(panel) && (
             <Editor
@@ -1567,116 +1648,143 @@ export default function Home() {
           {["Set details", "Manage set"].includes(panel) && (
             <>
               <Details i={i} />
-              <hr />
               <div className="between">
                 <strong>{person(i.owner).name}</strong>
                 <Badge status={status(i)} />
               </div>
-              <p>
-                {i.build} ·{" "}
-                {i.complete
-                  ? "Complete"
-                  : "Incomplete · " +
-                    (i.missing || "Missing pieces unspecified")}
-              </p>
+              <Completeness key={"completeness-" + i.id} item={i} />
+              <hr />
               {i.notes && <p>Private notes · {i.notes}</p>}
-              {r?.borrower && (
-                <p>
-                  {r.status === "Lent" ? "Lent to" : "Reserved for"}{" "}
-                  {person(r.borrower).name}
-                </p>
-              )}
-              {r?.borrower && actions(r)}
-              {!i.removed &&
-                i.owner === me &&
-                i.sharing !== 2 &&
-                (r ? (
-                  <small>
-                    Finish the loan or reservation before transferring
-                    ownership.
-                  </small>
-                ) : data.transfers.some(
-                    (s) => s.offered === i.id && s.status === "Pending",
-                  ) ? (
-                  <button
-                    className="outline"
-                    onClick={() => {
-                      go(3, "", 1);
-                    }}
-                  >
-                    View pending transfer
+              <div
+                className="setViews"
+                role="group"
+                aria-label="View set contents"
+              >
+                {!i.removed && i.owner === me && (
+                  <button className="outline" onClick={() => M("Parts")}>
+                    <Blocks /> View parts
                   </button>
-                ) : (
-                  <button
-                    className="outline"
-                    onClick={() => M("Transfer ownership")}
-                  >
-                    <ArrowLeftRight />
-                    Transfer ownership
-                  </button>
-                ))}
-              {!i.removed &&
-                (i.owner === me ? (
-                  <div className="flex">
-                    <button className="outline" onClick={() => M("Edit set")}>
-                      Edit set
-                    </button>
-                    {i.sharing === 1 && !r && friends.length > 0 && (
-                      <button className="primary" onClick={() => M("Lend set")}>
-                        Lend set
-                      </button>
-                    )}
-                    {trades.some(
-                      (t) => t.copy === i.id && t.status === "Pending",
-                    ) && <button onClick={() => go(3)}>Requests</button>}
-                  </div>
-                ) : (
-                  i.sharing === 1 &&
-                  !r &&
-                  (relevant.some(
-                    (t) => t.copy === i.id && t.status === "Pending",
-                  ) ? (
+                )}
+                <button className="outline" onClick={() => M("Minifigures")}>
+                  <PersonStanding /> View minifigures
+                </button>
+                <BuildLinks i={i} />
+              </div>
+              <div
+                className="setSharing"
+                role="group"
+                aria-label="Loans and transfers"
+              >
+                {r?.borrower && (
+                  <p>
+                    {r.status === "Lent" ? "Lent to" : "Reserved for"}{" "}
+                    {person(r.borrower).name}
+                  </p>
+                )}
+                {r?.borrower && actions(r)}
+                {!i.removed &&
+                  i.owner === me &&
+                  i.sharing !== 2 &&
+                  (r ? (
+                    <small>
+                      Finish the loan or reservation before transferring
+                      ownership.
+                    </small>
+                  ) : data.transfers.some(
+                      (s) => s.offered === i.id && s.status === "Pending",
+                    ) ? (
                     <button
+                      className="outline"
                       onClick={() => {
                         go(3, "", 1);
                       }}
                     >
-                      View pending request
+                      <ArrowLeftRight /> View pending transfer
                     </button>
                   ) : (
                     <button
-                      className="primary"
-                      onClick={() => M("Request to borrow")}
+                      className="outline"
+                      onClick={() => M("Transfer ownership")}
                     >
-                      Request to borrow
+                      <ArrowLeftRight />
+                      Transfer ownership
                     </button>
-                  ))
-                ))}
-              {!i.removed &&
-                i.owner !== me &&
-                i.sharing === 1 &&
-                !r &&
-                !person(i.owner).disabled && (
-                  <button
-                    className="outline"
-                    onClick={() => M("Permanent swap")}
-                  >
-                    <Repeat2 />
-                    Propose permanent swap
-                  </button>
-                )}
+                  ))}
+                {!i.removed &&
+                  (i.owner === me ? (
+                    <>
+                      {i.sharing === 1 && !r && friends.length > 0 && (
+                        <button
+                          className="primary"
+                          onClick={() => M("Lend set")}
+                        >
+                          <HandHeart /> Lend set
+                        </button>
+                      )}
+                      {trades.some(
+                        (t) => t.copy === i.id && t.status === "Pending",
+                      ) && (
+                        <button className="outline" onClick={() => go(3)}>
+                          <Inbox /> Requests
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    i.sharing === 1 &&
+                    !r &&
+                    (relevant.some(
+                      (t) => t.copy === i.id && t.status === "Pending",
+                    ) ? (
+                      <button
+                        onClick={() => {
+                          go(3, "", 1);
+                        }}
+                      >
+                        <Inbox /> View pending request
+                      </button>
+                    ) : (
+                      <button
+                        className="primary"
+                        onClick={() => M("Request to borrow")}
+                      >
+                        <HandHeart /> Request to borrow
+                      </button>
+                    ))
+                  ))}
+                {!i.removed &&
+                  i.owner !== me &&
+                  i.sharing === 1 &&
+                  !r &&
+                  !person(i.owner).disabled && (
+                    <button
+                      className="outline"
+                      onClick={() => M("Permanent swap")}
+                    >
+                      <Repeat2 />
+                      Propose permanent swap
+                    </button>
+                  )}
+              </div>
+              {!i.removed && i.owner === me && (
+                <button className="outline" onClick={() => M("Edit set")}>
+                  <Pencil /> Edit set
+                </button>
+              )}
+              {data.admin && (
+                <button
+                  className="outline"
+                  onClick={() => M("Catalogue details")}
+                >
+                  <BookOpen /> Edit catalogue details
+                </button>
+              )}
               <Gallery
-                key={i.id}
+                key={"gallery-" + i.id}
                 copy={i}
                 owned={i.owner === me}
                 photos={data.photos.filter((p) => p.copy === i.id)}
                 act={act}
               />
-              {data.admin && (
-                <button onClick={() => M("Catalogue details")}>
-                  Edit catalogue details
-                </button>
-              )}
               {collection()
                 .filter((x) => x.code === i.code && x.owner !== i.owner)
                 .map((x) => (
@@ -1696,7 +1804,7 @@ export default function Home() {
               act={act}
             />
           )}
-          {panel === "Catalogue details" && (
+          {data.admin && panel === "Catalogue details" && (
             <form
               className="form"
               onSubmit={(e) => {
@@ -1915,10 +2023,16 @@ export default function Home() {
                 </>
               ) : (
                 data.admin && (
-                  <button onClick={() => go(8)}>
-                    <ShieldCheck />
-                    User Management
-                  </button>
+                  <>
+                    <button onClick={() => go(8)}>
+                      <ShieldCheck />
+                      User Management
+                    </button>
+                    <button onClick={() => go(9)}>
+                      <BookOpen />
+                      Catalogue
+                    </button>
+                  </>
                 )
               )}
             </>

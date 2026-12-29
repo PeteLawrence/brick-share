@@ -1,8 +1,20 @@
 import { paths } from "./app/routes.mjs";
 
 export default {
+  async redirects() {
+    return [
+      {
+        source: "/inventory-refresh",
+        destination: "/catalogue",
+        permanent: false,
+      },
+    ];
+  },
   async rewrites() {
-    return paths.slice(1).map((source) => ({ source, destination: "/" }));
+    return [
+      ...paths.slice(1),
+      "/catalogue/:kind(sets|parts|minifigures|colours)/:id",
+    ].map((source) => ({ source, destination: "/" }));
   },
   devIndicators: false,
   serverExternalPackages: [

@@ -1,3 +1,6 @@
+import { connect } from "../db.mjs";
+import { beginImport, populate } from "../inventory.mjs";
+import { fixture } from "./parts-fixture.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -19,6 +22,7 @@ const smtp = new SMTPServer({
   },
 });
 await new Promise((resolve) => smtp.listen(0, "127.0.0.1", resolve));
+const filename = "work/" + randomUUID() + ".db";
 const server = spawn(
   process.execPath,
   ["node_modules/next/dist/bin/next", "start", "-p", "3154", "-H", "127.0.0.1"],
@@ -32,7 +36,7 @@ const server = spawn(
       SMTP_FROM: "alerts@example.invalid",
       APP_URL: root,
       DATABASE_PROVIDER: "sqlite",
-      DATABASE_URL: "work/" + randomUUID() + ".db",
+      DATABASE_URL: filename,
       BRICK_DEMO: "0",
       SECURE_COOKIE: "0",
     },
@@ -65,7 +69,182 @@ try {
   }
   await register(a, root, "Owner");
   await click(a, "Account");
+  await click(a, "Catalogue");
+  assert.equal(a.url(), root + "/catalogue");
+  await a.reload();
+  async function checkHeader(name, metrics) {
+    const hero = a.locator(".inventoryRefresh .hero");
+    await hero.getByRole("heading", { name, exact: true }).waitFor();
+    await hero.locator(".stats span").filter({ hasText: metrics }).waitFor();
+    await a.waitForFunction(
+      () =>
+        !document
+          .querySelector(".inventoryRefresh .stats")
+          .textContent.includes("…"),
+    );
+    assert.equal(await hero.locator(".stats span").count(), 3);
+    assert.equal(
+      await a.locator(".catalogueTabs").count(),
+      a.url().includes("/catalogue/") ? 0 : 1,
+    );
+    await hero.screenshot({
+      path: "work/catalogue-" + name.replaceAll("/", "-") + ".png",
+    });
+    assert.ok(
+      await hero.evaluate((el) => {
+        const bounds = el.getBoundingClientRect();
+        return [...el.querySelectorAll("h1,.stats span")].every((node) => {
+          const rect = node.getBoundingClientRect();
+          return (
+            rect.top >= bounds.top &&
+            rect.bottom <= bounds.bottom &&
+            rect.left >= bounds.left &&
+            rect.right <= bounds.right
+          );
+        });
+      }),
+    );
+  }
+  await checkHeader("Sets", /themes/);
+  assert.deepEqual(await a.locator(".catalogueTabs button").allTextContents(), [
+    "Sets",
+    "Parts",
+    "Minifigures",
+  ]);
+
+  await a.getByText("Never", { exact: true }).waitFor();
+  const refresh = a.getByRole("button", { name: "Refresh inventory" });
+  assert.ok(await refresh.isEnabled());
+  await a.goto(root + "/catalogue/sets/21338-1");
+  await a.locator(".itemHero").waitFor();
+  assert.equal(await a.locator(".itemHero .stats span").count(), 1);
+  const db = connect("sqlite", filename);
+  try {
+    await populate(db, await beginImport(db), fixture);
+  } finally {
+    await db.destroy();
+  }
+  await a.goto(root + "/inventory-refresh");
+  assert.equal(a.url(), root + "/catalogue");
+  await click(a, "Filters");
+  await a
+    .getByRole("combobox", { name: "Theme", exact: true })
+    .selectOption("Ideas");
+  await a.getByLabel("Release year").selectOption("2023");
+  await a.getByLabel("Min pieces").fill("2082");
+  await a.getByLabel("Max pieces").fill("2082");
+  await a.getByText("1 result", { exact: true }).waitFor();
+  await a.getByLabel("Search catalogue").fill("21338");
+  await a.locator(".catalogueCard").filter({ hasText: "21338-1" }).click();
+  assert.equal(a.url(), root + "/catalogue/sets/21338-1");
+  await a.goBack();
+  await a.getByRole("button", { name: "Filters (4)" }).waitFor();
+  await a.waitForFunction(
+    () => document.querySelector(".catalogueFilters select")?.value === "Ideas",
+  );
+  await click(a, "Clear filters");
+  assert.equal(await a.getByLabel("Search catalogue").inputValue(), "21338");
+  await a.setViewportSize({ width: 375, height: 812 });
+  await click(a, "Parts");
+  await checkHeader("Parts", /with alternates/);
+  await click(a, "Filters");
+  await a
+    .getByRole("combobox", { name: "Colour", exact: true })
+    .selectOption({ label: "Blue" });
+  await a.getByLabel("Related parts").selectOption({ label: "Has alternates" });
+  await a
+    .locator(".catalogueCard")
+    .getByText("Blue", { exact: true })
+    .waitFor();
+  await a.waitForFunction(
+    () => document.body.scrollWidth <= document.body.clientWidth,
+  );
+  await click(a, "Minifigures");
+  await checkHeader("Minifigures", /in one set only/);
+  await click(a, "Filters");
+  await a.getByLabel("Set appearances").selectOption("multiple");
+  await a.getByText("No matching entries.").waitFor();
+  await a.getByLabel("Set appearances").selectOption("one");
+  await a.getByText("Cabin guest", { exact: true }).waitFor();
+  await a.setViewportSize({ width: 1280, height: 720 });
+  await a.goto(root + "/catalogue/sets/21338-1");
+  await checkHeader("A-Frame Cabin", /pieces/);
+  await click(a, "Minifigures (1)");
+  await a.getByText("Cabin guest", { exact: true }).click();
+  await checkHeader("Cabin guest", /across all sets/);
+  await a.setViewportSize({ width: 360, height: 800 });
+  await a.locator(".itemHero h1").evaluate((el) => {
+    el.textContent =
+      "Red Torso, Dark Tan/Reddish Brown Legs, Dark Brown Hair, Backpack";
+  });
+  await checkHeader(
+    "Red Torso, Dark Tan/Reddish Brown Legs, Dark Brown Hair, Backpack",
+    /across all sets/,
+  );
+  await a.setViewportSize({ width: 1280, height: 720 });
+  await a.getByText("Sets (1)").waitFor();
+  await a.goBack();
+  await a.getByText("Cabin guest", { exact: true }).waitFor();
+  await click(a, "Parts (1)");
+  const part = a.locator('a[href="/catalogue/parts/3001"]');
+  await part.click();
+  await a.getByRole("heading", { name: "Alternates (1)" }).waitFor();
+  assert.equal(a.url(), root + "/catalogue/parts/3001");
+  await a.reload();
+  await a.setViewportSize({ width: 375, height: 812 });
+  await a.waitForFunction(
+    () => document.body.scrollWidth <= document.body.clientWidth,
+  );
+  await a
+    .getByRole("heading", { name: "Sets containing this part (2)" })
+    .waitFor();
+  await checkHeader("Brick, 2 x 4", /alternate/);
+  await click(a, "Spare only (1)");
+  await a
+    .locator('a[href="/catalogue/sets/10295-1"]')
+    .getByText("× 7")
+    .waitFor();
+  await click(a, "Used in build (1)");
+  await a.getByLabel("Search catalogue").fill("21338");
+  await a.locator('a[href="/catalogue/sets/21338-1"]').getByText("× 2").click();
+  await a.getByText("Parts (1)").waitFor();
+  await a.goBack();
+  await a.locator('a[href="/catalogue/parts/3010"]').click();
+  await a
+    .locator(".itemHero")
+    .getByText("3010", { exact: true })
+    .first()
+    .waitFor();
+  await a
+    .getByText("No alternative colours are listed for this part.")
+    .waitFor();
+  await a.getByText("No variations are listed for this part.").waitFor();
+  await a.goBack();
+  const variations = a.locator("details").filter({ hasText: "Variations (3)" });
+  await variations.locator("summary").click();
+  await variations.locator('a[href="/catalogue/parts/3001b"]').click();
+  await a.waitForURL(root + "/catalogue/parts/3001b");
+  await a.goBack();
+  await a.getByText(/Available colours/).click();
+  await a.locator(".catalogueCard").filter({ hasText: "Crimson" }).click();
+  await a.locator(".catalogueHeading").getByText("Crimson").waitFor();
+  await a.goto(root + "/catalogue/parts/9001");
+  await a.getByText("No colours are listed for this part.").waitFor();
+  await a.getByText("No variations are listed for this part.").waitFor();
+  await a.goto(root + "/catalogue/parts/3001");
+  await click(a, "Back to Parts");
+  await a.getByLabel("Search catalogue").fill("3001");
+  await part.click();
+  await a.goBack();
+  await a.waitForFunction(
+    () =>
+      document.querySelector('[aria-label="Search catalogue"]')?.value ===
+      "3001",
+  );
+  await a.setViewportSize({ width: 1280, height: 720 });
+  await click(a, "Account");
   await click(a, "User Management");
+  assert.equal(await refresh.count(), 0);
   await click(a, "Invite member");
   await a.getByLabel("Email address").fill("friend@example.org");
   await click(a, "Send invitation");
@@ -77,6 +256,10 @@ try {
   await register(b, invite, "Friend");
   await b.getByRole("button", { name: "Account" }).click();
   assert.equal(await b.getByText("User Management").count(), 0);
+  assert.equal(await b.getByText("Catalogue").count(), 0);
+  await b.goto(root + "/inventory-refresh");
+  await b.getByText("Administrator access required.").waitFor();
+  await click(b, "Account");
   await click(b, "Sign out");
   await click(b, "Forgot password?");
   await b.getByLabel("Email address").fill("friend@example.org");

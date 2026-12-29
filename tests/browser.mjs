@@ -1,8 +1,11 @@
+import { connect, savePhoto } from "../db.mjs";
+import { beginImport, populate } from "../inventory.mjs";
+import { fixture } from "./parts-fixture.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 mkdirSync("work", { recursive: true });
 const root = "http://127.0.0.1:3137";
 import { SMTPServer } from "smtp-server";
@@ -19,9 +22,17 @@ const smtp = new SMTPServer({
   },
 });
 await new Promise((resolve) => smtp.listen(0, "127.0.0.1", resolve));
+const filename = "work/" + randomUUID() + ".db";
 const server = spawn(
   process.execPath,
-  ["node_modules/next/dist/bin/next", "start", "-p", "3137", "-H", "127.0.0.1"],
+  [
+    "node_modules/next/dist/bin/next",
+    ...(process.argv.includes("--dev") ? ["dev", "--webpack"] : ["start"]),
+    "-p",
+    "3137",
+    "-H",
+    "127.0.0.1",
+  ],
   {
     stdio: "inherit",
     env: {
@@ -32,7 +43,7 @@ const server = spawn(
       SMTP_FROM: "alerts@example.invalid",
       APP_URL: root,
       DATABASE_PROVIDER: "sqlite",
-      DATABASE_URL: "work/" + randomUUID() + ".db",
+      DATABASE_URL: filename,
       BRICK_DEMO: "0",
       SECURE_COOKIE: "0",
     },
@@ -49,7 +60,12 @@ try {
   }
   const a = await browser.newPage();
   const b = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const duplicateKeys = [];
   for (const p of [a, b]) {
+    p.on("console", (message) => {
+      if (message.text().includes("two children with the same key"))
+        duplicateKeys.push(message.text());
+    });
     p.setDefaultTimeout(15000);
     p.on("pageerror", console.error);
   }
@@ -70,12 +86,71 @@ try {
   await a
     .getByRole("combobox", { name: "Sharing" })
     .selectOption("For sharing");
-  await a
-    .getByRole("combobox", { name: "Condition" })
-    .selectOption("Incomplete");
-  await a.getByLabel("Missing pieces").fill("1 red brick");
   await click(a, "Add to collection");
   await a.locator("article").waitFor();
+  const db = connect("sqlite", filename);
+  try {
+    await populate(db, await beginImport(db), fixture);
+  } finally {
+    await db.destroy();
+  }
+  await a.locator("article .card").click();
+  assert.equal(await a.getByText("Cabin guest").count(), 0);
+  await click(a, "View minifigures");
+  await a.getByText("Minifigures (2)").waitFor();
+  await a.getByText("Cabin guest").waitFor();
+  await a.getByRole("button", { name: /^← / }).click();
+  for (const [name, url] of [
+    [
+      "Building instructions",
+      "https://www.lego.com/service/buildinginstructions/21338",
+    ],
+    [
+      "Alternate builds",
+      "https://rebrickable.com/sets/21338-1/a-frame-cabin/#alt_builds",
+    ],
+  ]) {
+    const link = a
+      .locator(".setViews")
+      .getByRole("link", { name, exact: true });
+    assert.equal(await link.getAttribute("href"), url);
+    assert.equal(await link.getAttribute("target"), "_blank");
+  }
+  await click(a, "View parts");
+  await click(a, "Increase missing 3001");
+  await a.setViewportSize({ width: 375, height: 812 });
+  await click(a, "Find spares");
+  await a.getByText(/No matching spares/).waitFor();
+  await a.getByLabel("Include alternate parts").check();
+  await a.getByText(/Other catalogue options/).click();
+  await a.getByText("3010", { exact: true }).waitFor();
+  const thumbnail = a.getByRole("img", { name: "Red 3010" });
+  await thumbnail.scrollIntoViewIfNeeded();
+  assert.ok(
+    await thumbnail.evaluate(async (img) => {
+      await img.decode();
+      return img.naturalWidth > 0;
+    }),
+  );
+  assert.ok(
+    await a
+      .getByRole("dialog")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  );
+  await click(a, "Attach");
+  await a.getByText("Attached alternate").waitFor();
+  await thumbnail.waitFor();
+  await a.setViewportSize({ width: 1280, height: 720 });
+  await click(a, "Remove reference");
+  await a.getByText("Attached alternate").waitFor({ state: "hidden" });
+  await a.getByRole("dialog").getByLabel("Close").click();
+  await a.locator("article .card").click();
+  const dialog = a.getByRole("dialog");
+  await dialog.getByText("Incomplete · 1 missing piece").waitFor();
+  assert.equal(await dialog.getByText(/1 × Red 3001/).isVisible(), false);
+  assert.equal(await dialog.getByText(/Unbuilt/).count(), 0);
+  assert.equal(await dialog.locator(".setViews + .setSharing").count(), 1);
+  await dialog.getByLabel("Close").click();
   await click(a, "Friends");
   assert.equal(a.url(), root + "/friends");
   await a.goto(root + "/loans?tab=borrowed");
@@ -95,7 +170,16 @@ try {
   await register(b, invite, "Friend");
   await click(b, "Explore");
   await b.locator("article .card").click();
-  await b.getByText(/1 red brick/).waitFor();
+  await b.getByRole("dialog").waitFor();
+  assert.equal(await b.getByText("Edit catalogue details").count(), 0);
+  await click(b, "View minifigures");
+  await b.getByText("Cabin guest").waitFor();
+  await b.getByRole("button", { name: /^← / }).click();
+  const summary = b.getByText("Incomplete · 1 missing piece");
+  await summary.click();
+  await b.getByText(/1 × Red 3001/).waitFor();
+  await summary.click();
+  await b.getByText(/1 × Red 3001/).waitFor({ state: "hidden" });
   await click(b, "Request to borrow");
   await click(b, "Send request");
   await b.getByText("Request sent").waitFor();
@@ -146,8 +230,27 @@ try {
     "A-Frame Cabin",
   );
   await a.locator("article .card").click();
-  await a.locator("input[type=file]").setInputFiles("public/sets/21338.webp");
-  await a.getByText("Photo added").waitFor();
+  await dialog
+    .locator("button.outline")
+    .filter({ hasText: "Edit catalogue details" })
+    .waitFor();
+  assert.equal(await dialog.locator("input[type=file]").count(), 0);
+  assert.equal(await dialog.getByText("Add photo").count(), 0);
+  assert.equal(await dialog.locator(".gallery").count(), 0);
+  const photoDb = connect("sqlite", filename);
+  try {
+    const copy = await photoDb("copies").where({ code: "21338-1" }).first();
+    await savePhoto(
+      photoDb,
+      copy.owner,
+      copy.id,
+      readFileSync("public/sets/21338.webp", "base64"),
+    );
+  } finally {
+    await photoDb.destroy();
+  }
+  await a.reload();
+  await a.locator("article .card").click();
   await click(a, "View photo 1");
   const photo = await a.locator(".full").getAttribute("src");
   assert.equal((await b.request.get(root + photo)).status(), 200);
@@ -256,6 +359,7 @@ try {
   await click(b, "Stats");
   await b.getByText("Sets by theme").waitFor();
   assert.equal(await b.getByText("Sets by type").count(), 0);
+  assert.deepEqual(duplicateKeys, []);
   console.log("Two-account workflow passed");
 } finally {
   await browser?.close();

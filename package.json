@@ -17,6 +17,7 @@
     "@simplewebauthn/browser": "^13.3.0",
     "@simplewebauthn/server": "^13.3.3",
     "better-sqlite3": "^13.2.0",
+    "csv-parse": "^7.0.3",
     "knex": "^3.3.0",
     "lucide-react": "^1.96.0",
     "mysql2": "^3.27.0",

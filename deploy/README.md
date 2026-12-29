@@ -20,7 +20,6 @@ DATABASE_URL=file:/app/data/brickshare.db
 
 - **SQLite** uses the 5 GiB claim. Use a default StorageClass that supports SQLite file locking and writable volumes for group 1000. Back up the database before upgrades.
 - **PostgreSQL or MySQL** requires setting DATABASE_PROVIDER to `postgresql` or `mysql` in the ConfigMap and DATABASE_URL to the corresponding connection URI in the Secret. Create the database first. You can omit the PVC, volume and volume mount for these providers. Changing the URI does not migrate data. See the database transfer instructions in the main README.
-- **Rebrickable** uses optional REBRICKABLE_API_KEY in the Secret.
 - **Email** requires APP_URL, SMTP_HOST, SMTP_PORT and SMTP_FROM in the ConfigMap plus SMTP_USER and SMTP_PASS in the Secret for authenticated SMTP. Use raw values without surrounding quotes in the kubectl env file.
 - **Cookies** use SECURE_COOKIE=1 for HTTPS. Leave BRICK_DEMO unset. Never commit credentials or put them in NEXT_PUBLIC variables.
 

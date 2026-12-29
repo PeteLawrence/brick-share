@@ -1,8 +1,7 @@
 "use client";
 import { Hero } from "./hero";
-import { useState, useRef } from "react";
+import { useState } from "react";
 import {
-  Camera,
   Inbox,
   Send,
   History,
@@ -71,7 +70,7 @@ export function Stats({ mine, history, me, swaps, photos, open }) {
               ["#18a876", "#f7b733", "#97a6bc"][k],
             ]),
           )}
-          {bars("Condition", [
+          {bars("Parts", [
             ["Complete", complete, "#18a876"],
             ["Incomplete", mine.length - complete, "#ef6856"],
           ])}
@@ -133,62 +132,15 @@ export function Stats({ mine, history, me, swaps, photos, open }) {
 }
 
 export function Gallery({ photos, owned, copy, act }) {
-  const input = useRef();
-  const [selected, set] = useState(""),
-    [error, E] = useState(""),
-    [loading, L] = useState(false);
+  const [selected, set] = useState("");
   const chosen = photos.find((x) => x.id === selected);
-  async function add(e) {
-    const file = e.target.files[0];
-    if (!file) return;
-    e.target.value = "";
-    if (file.size > 8388608) return E("Select a photo up to 8 MB.");
-    E("");
-    L(true);
-    try {
-      const reader = new FileReader();
-      const data = await new Promise((resolve, reject) => {
-        reader.onload = () => resolve(reader.result.split(",")[1]);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-      await act("upload", { copy: copy.id, data }, "Photo added");
-      set("");
-    } catch {
-      E("Could not read that photo.");
-    } finally {
-      L(false);
-    }
-  }
-  if (!owned && !photos.length) return null;
+  if (!photos.length) return null;
   return (
     <section className="gallery">
-      <div className="between">
-        <strong>Photos ({photos.length})</strong>
-        {owned && !copy.removed && photos.length < 8 && (
-          <button disabled={loading} onClick={() => input.current.click()}>
-            <Camera />
-            {loading ? "Uploading…" : "Add photo"}
-          </button>
-        )}
-      </div>
+      <strong>Photos ({photos.length})</strong>
       {owned && !copy.removed && (
-        <>
-          <input
-            ref={input}
-            type="file"
-            hidden
-            accept="image/jpeg,image/png,image/webp"
-            aria-label="Upload set photo"
-            onChange={add}
-          />
-          <small>
-            Visible to friends when the set is marked For sharing · JPEG, PNG or
-            WebP · 8 MB max
-          </small>
-        </>
+        <small>Visible to friends when the set is marked For sharing.</small>
       )}
-      {error && <p role="alert">{error}</p>}
       <div className="album">
         {photos.map(({ id }, k) => (
           <button

@@ -1,6 +1,6 @@
 import { backfill } from "./notifications.mjs";
 import { writeFile, readFile } from "node:fs/promises";
-import { connect, init, tables } from "./db.mjs";
+import { clearConditionNotes, connect, init, tables } from "./db.mjs";
 const [op, path] = process.argv.slice(2);
 if (
   !["export", "import"].includes(op) ||
@@ -51,6 +51,7 @@ try {
           );
           await (key === "catalog" ? q.onConflict("code").merge() : q);
         }
+      await clearConditionNotes(t);
       if (!data.notifications.length) await backfill(t);
     });
   }
