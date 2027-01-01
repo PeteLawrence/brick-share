@@ -1,3 +1,4 @@
+import { prepareBrowserDatabase } from "./browser-db.mjs";
 import { connect, savePhoto } from "../db.mjs";
 import { beginImport, populate } from "../inventory.mjs";
 import { fixture } from "./parts-fixture.mjs";
@@ -23,6 +24,7 @@ const smtp = new SMTPServer({
 });
 await new Promise((resolve) => smtp.listen(0, "127.0.0.1", resolve));
 const filename = "work/" + randomUUID() + ".db";
+await prepareBrowserDatabase(filename);
 const server = spawn(
   process.execPath,
   [

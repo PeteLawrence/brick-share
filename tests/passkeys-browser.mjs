@@ -1,3 +1,4 @@
+import { prepareBrowserDatabase } from "./browser-db.mjs";
 import { chromium } from "playwright";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -5,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 const dir = await mkdtemp(join(tmpdir(), "brick-passkeys-"));
 const root = "http://localhost:3157";
+await prepareBrowserDatabase(join(dir, "test.db"));
 const server = spawn(
   process.execPath,
   ["node_modules/next/dist/bin/next", "start", "-p", "3157", "-H", "127.0.0.1"],

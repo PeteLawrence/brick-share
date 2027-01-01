@@ -108,6 +108,8 @@ test("upgrade discards condition notes and preserves private notes and tracked s
   const d = connect("sqlite", ":memory:");
   t.after(() => d.destroy());
   await init(d);
+  // Simulate the unversioned schema from before Knex migrations.
+  await d.schema.dropTable("knex_migrations");
   const tracked = JSON.stringify([{ key: "brick", missing: 1 }]);
   await d("copies").insert([
     {

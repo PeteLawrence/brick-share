@@ -6,17 +6,6 @@ function pair(a, b) {
   return { first, second };
 }
 
-export async function installFriends(d) {
-  if (!(await d.schema.hasTable("friendships")))
-    await d.schema.createTable("friendships", (t) => {
-      t.string("first").notNullable();
-      t.string("second").notNullable().index();
-      t.string("sender").notNullable();
-      t.integer("accepted").notNullable().defaultTo(0);
-      t.primary(["first", "second"]);
-    });
-}
-
 export async function friendInviter(t, inviter, member) {
   await t("friendships").insert({
     ...pair(inviter, member),

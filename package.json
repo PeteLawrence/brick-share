@@ -4,6 +4,14 @@
   "description": "",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "db:migrate": "node migrate.mjs migrate",
+    "db:status": "node migrate.mjs status",
+    "db:make": "node migrate.mjs make",
+    "db:rollback": "node migrate.mjs rollback",
+    "db:seed": "node migrate.mjs seed",
+    "predev": "node migrate.mjs prepare --dev",
+    "prestart": "node migrate.mjs prepare",
+    "predemo": "BRICK_DEMO=1 node migrate.mjs prepare",
     "dev": "next dev --webpack",
     "start": "next start",
     "build": "next build --webpack",
@@ -14,6 +22,7 @@
   "type": "module",
   "dependencies": {
     "@fontsource-variable/manrope": "^6.0.0",
+    "@next/env": "16.5.3",
     "@simplewebauthn/browser": "^13.3.0",
     "@simplewebauthn/server": "^13.3.3",
     "better-sqlite3": "^13.2.0",

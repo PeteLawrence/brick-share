@@ -34,6 +34,16 @@ kubectl port-forward service/brickshare 3000:80
 
 Register the first administrator at http://localhost:3000 before allowing other visitors. Then route HTTPS traffic to the Service. Keep one replica with Recreate to avoid concurrent SQLite writers and overlapping startup migrations. Changes briefly interrupt service.
 
+### Database upgrades
+
+Back up the database before deploying a new image. The container runs migrations and seeds missing catalogue entries through the npm prestart hook before accepting traffic. A failed migration prevents startup. Check the pod logs for the error. After rollout, verify the schema with:
+
+```sh
+kubectl exec deployment/brickshare -- npm run db:status
+```
+
+For a separate migration job, use the new image with the same configuration, secrets and database volume. Stop the old writer first, run `npm run db:migrate` and wait for success before starting the new pod. See the [migration commands and rollback guidance](../README.md#database-migrations).
+
 ## Update runtime configuration
 
 Repeat the Secret and manifest apply commands after editing values. Environment variables are loaded when the pod starts. Replace the pod after changes to the ConfigMap or Secret without rebuilding the image.

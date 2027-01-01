@@ -148,13 +148,46 @@ The importer uses the highest inventory version for each set and expands minifig
 
 ## Storage and transfer
 
-The same Knex schema runs on all engines. Select one pair of environment variables. Create the empty database first for MySQL or Postgres. Tables are created automatically on first use. Use URL-encoded credentials and appropriate SSL options for your server. MySQL 8 with caching_sha2_password requires TLS or a trusted server public key.
+The same Knex schema runs on all engines. Select one pair of environment variables. Create the empty database first for MySQL or Postgres. Knex migrations run before the server starts. Use URL-encoded credentials and appropriate SSL options for your server. MySQL 8 with caching_sha2_password requires TLS or a trusted server public key.
 
 | DATABASE_PROVIDER | Example DATABASE_URL |
 | --- | --- |
 | sqlite | file:./data/brickshare.db |
 | mysql | mysql://user:password@host:3306/brickshare |
 | postgresql | postgresql://user:password@host:5432/brickshare |
+
+### Database migrations
+
+Run commands from the project root. Back up the database and stop writers before upgrading. The first migration creates a new database schema or upgrades an existing BrickShare schema in place. It preserves existing accounts and invitations and applies the legacy data conversions described above. No manual baseline or history edits are required.
+
+`npm run dev`, `npm start` and `npm run demo` apply pending migrations and seed missing starter catalogue entries before launching Next.js. Startup stops on failure. Docker Compose uses the same hooks. Only demo mode seeds sample accounts, in the separate demo database. Building alone does not migrate anything.
+
+For a separate production deployment step, use the new release with the same database settings as the server. After installing dependencies and building, run:
+
+```sh
+npm run db:status
+npm run db:migrate
+npm run db:seed
+npm start
+```
+
+The startup check can safely repeat these steps. If launching Next.js directly, run the migration and seed commands first. Database commands use Next.js production environment files by default. Add `-- --dev` to status, migrate, seed or rollback for development environment files. Explicit environment variables take precedence. Check the target database before making changes.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run db:status` | List applied and pending migrations. Knex creates its tracking tables on first use. |
+| `npm run db:migrate` | Apply pending schema changes and one-time data conversions. |
+| `npm run db:seed` | Insert missing starter entries without overwriting existing catalogue data. |
+| `npm run db:make -- add_feature` | Generate a timestamped ES module in `migrations/`. |
+| `npm run db:rollback` | Undo the latest batch using its down functions. The initial baseline refuses rollback to protect existing data. |
+
+For Compose, use `docker compose exec brickshare npm run db:status` to inspect a running service. To migrate offline, stop the service, build the new image and run `docker compose run --rm brickshare npm run db:migrate` before starting it again.
+
+For schema changes, generate a migration, implement `up` and a safe `down`, and commit the file. Keep applied migrations unchanged. Test both a fresh database and an upgrade. Restart the dev server after adding migrations or migrate explicitly. Before rolling back, stop the app and take a backup. Use a compatible release when restarting or startup will reapply pending migrations. Restore the backup for irreversible changes.
+
+### Database transfer
+
+Transfer commands also migrate and seed the selected database. Knex migration history stays local to each database.
 
 To move between providers, stop writes, back up the source, and use the commands below from the project directory with Node 24. Keep the snapshot private. It includes email addresses, notes and password hashes. Sessions and invitations are excluded.
 

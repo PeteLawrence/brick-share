@@ -1,7 +1,7 @@
-import { installInventory, partsFor, alternativesFor } from "./inventory.mjs";
+import { partsFor, alternativesFor } from "./inventory.mjs";
 import { enabledCodes, enabledCopies } from "./set-types.mjs";
-import { installFriends, requireFriend } from "./friendships.mjs";
-import { installInbox, changeStatus, record } from "./notifications.mjs";
+import { requireFriend } from "./friendships.mjs";
+import { changeStatus, record } from "./notifications.mjs";
 import knex from "knex";
 import { mkdirSync } from "node:fs";
 import {
@@ -12,7 +12,8 @@ import {
   createHash,
 } from "node:crypto";
 import { promisify } from "node:util";
-import { starter } from "./catalog.mjs";
+import { seed as seedCatalogue } from "./seeds/catalogue.mjs";
+import { seed as seedProfiles } from "./seeds/demo.mjs";
 export const uid = randomUUID,
   demo = process.env.BRICK_DEMO === "1";
 export const digest = (s) => createHash("sha256").update(s).digest("hex");
@@ -33,6 +34,7 @@ export async function valid(password, stored) {
   return !!stored && timingSafeEqual(Buffer.from(h), Buffer.from(stored));
 }
 export function connect(provider, url) {
+  const migrations = { extension: "mjs", loadExtensions: [".mjs"] };
   const client = {
     sqlite: "better-sqlite3",
     mysql: "mysql2",
@@ -43,6 +45,7 @@ export function connect(provider, url) {
     mkdirSync("data", { recursive: true });
     return knex({
       client,
+      migrations,
       connection: {
         filename: (url || "data/brickshare.db").replace(/^file:/, ""),
       },
@@ -51,7 +54,7 @@ export function connect(provider, url) {
     });
   }
   if (!url) throw Error("Missing DATABASE_URL");
-  return knex({ client, connection: url });
+  return knex({ client, migrations, connection: url });
 }
 export const tables = [
   "members",
@@ -75,199 +78,33 @@ export async function clearConditionNotes(d) {
     .update({ missing: "", complete: 1, shortages: "[]" });
 }
 
-export async function init(d, seed = false) {
-  if (!(await d.schema.hasTable("members"))) {
-    await d.schema
-      .createTable("members", (t) => {
-        t.string("id").primary();
-        t.string("name");
-        t.string("email").unique();
-        t.string("password");
-        t.string("role").unique();
-        t.integer("disabled").defaultTo(0);
-      })
-      .createTable("catalog", (t) => {
-        t.string("code").primary();
-        t.text("title");
-        t.string("theme");
-        t.integer("pieces");
-        t.string("launch");
-        t.integer("age");
-        t.text("image");
-      })
-      .createTable("copies", (t) => {
-        t.string("id").primary();
-        t.string("owner");
-        t.string("code");
-        t.string("build");
-        t.integer("sharing");
-        t.integer("complete");
-        t.text("missing");
-        t.text("notes");
-        t.bigInteger("created");
-        t.integer("revision").defaultTo(0);
-        t.integer("removed").defaultTo(0);
-      })
-      .createTable("trades", (t) => {
-        for (const k of ["id", "copy", "borrower", "status"]) t.string(k);
-        t.primary(["id"]);
-        t.text("message");
-        t.bigInteger("updated");
-        t.bigInteger("lent");
-        t.index(["copy", "status"]);
-      })
-      .createTable("invites", (t) => {
-        t.string("token").primary();
-        t.bigInteger("expires");
-      })
-      .createTable("sessions", (t) => {
-        t.string("token").primary();
-        t.string("member");
-        t.bigInteger("expires");
-      });
-  }
-  // Older catalogues predate kind. Keep type-specific metadata intact on upgrade.
-  for (const field of ["kind", "brand", "product", "barcode"]) {
-    if (!(await d.schema.hasColumn("catalog", field)))
-      await d.schema.alterTable("catalog", (t) =>
-        t
-          .string(field)
-          .notNullable()
-          .defaultTo(field === "kind" ? "LEGO" : ""),
-      );
-  }
-  if (!(await d.schema.hasColumn("catalog", "description")))
-    await d.schema.alterTable("catalog", (t) => t.text("description"));
-  if (!(await d.schema.hasTable("photos")))
-    await d.schema.createTable("photos", (t) => {
-      t.string("id").primary();
-      t.string("copy").index();
-      t.text("content", "mediumtext");
-      t.bigInteger("created");
-    });
-  if (!(await d.schema.hasTable("swaps")))
-    await d.schema.createTable("swaps", (t) => {
-      t.string("id").primary();
-      for (const k of ["sender", "recipient", "offered", "wanted", "status"])
-        t.string(k).index();
-      t.text("message");
-      t.bigInteger("updated");
-    });
-  await installInventory(d);
-  await clearConditionNotes(d);
-  await installFriends(d);
-  await d("catalog").insert(starter).onConflict("code").ignore();
-  if (seed && !(await d("members").first()))
-    await d.transaction(async (t) => {
-      await t("members").insert(
-        ["Alex Morgan", "Jamie Chen", "Sam Rivera", "Mia Patel"].map(
-          (name, i) => ({
-            id: "m" + i,
-            name,
-            email: "member" + i + "@example.invalid",
-            role: i ? null : "admin",
-          }),
-        ),
-      );
-      for (let i = 0; i < 4; i++)
-        for (let j = i + 1; j < 4; j++)
-          await t("friendships").insert({
-            first: "m" + i,
-            second: "m" + j,
-            sender: "m" + i,
-            accepted: 1,
-          });
-      for (let i = 0; i < 27; i++)
-        await t("copies").insert({
-          id: "c" + i,
-          owner: "m" + (i < 12 ? 0 : 1 + (i % 3)),
-          code: starter[i].code,
-          build: [
-            "Built",
-            "Built",
-            "Building",
-            "Unbuilt",
-            "Built",
-            "Building",
-            "Built",
-            "Built",
-            "Unbuilt",
-          ][i % 9],
-          sharing: +![1, 6, 8, 11, 14].includes(i),
-          complete: 1,
-          missing: "",
-          shortages: "[]",
-          notes: "",
-          created: Date.now() - i * 10000,
-        });
-      await t("trades").insert(
-        [
-          ["c3", "m1", "Lent"],
-          ["c0", "m2", "Pending"],
-          ["c4", "m3", "Pending"],
-          ["c13", "m0", "Lent"],
-        ].map(([copy, borrower, status]) => ({
-          copy,
-          borrower,
-          status,
-          id: uid(),
-          message:
-            status === "Pending" ? "Could I borrow this for the weekend?" : "",
-          updated: Date.now(),
-          lent: status === "Lent" ? Date.now() : null,
-        })),
-      );
-    });
-  // Preserve the unique first-registration marker. Access is managed independently.
-  if (!(await d.schema.hasColumn("members", "isAdmin"))) {
-    await d.schema.alterTable("members", (t) =>
-      t.integer("isAdmin").notNullable().defaultTo(0),
-    );
-    await d("members").where({ role: "admin" }).update({ isAdmin: 1 });
-  }
-  if (!(await d.schema.hasTable("passwordLinks")))
-    await d.schema.createTable("passwordLinks", (t) => {
-      t.string("token").primary();
-      t.string("member").unique();
-      t.bigInteger("expires");
-    });
-  if (!(await d.schema.hasColumn("invites", "inviter")))
-    await d.schema.alterTable("invites", (t) => t.string("inviter"));
-  if (!(await d.schema.hasColumn("invites", "ref")))
-    await d.schema.alterTable("invites", (t) => {
-      t.string("ref");
-      t.string("email");
-    });
-  for (const row of await d("invites").whereNull("ref"))
-    await d("invites").where({ token: row.token }).update({ ref: uid() });
-  if (!(await d.schema.hasTable("passkeys")))
-    await d.schema.createTable("passkeys", (t) => {
-      t.string("id", 64).primary();
-      t.string("member").notNullable().index();
-      t.text("credential").notNullable();
-      t.text("publicKey").notNullable();
-      t.bigInteger("counter").notNullable();
-      t.bigInteger("created").notNullable();
-    });
-  await installInbox(d);
-  if (!(await d.schema.hasTable("mailSuppressions")))
-    await d.schema.createTable("mailSuppressions", (t) => {
-      t.string("email").primary();
-      t.string("reason").notNullable();
-      t.bigInteger("created").notNullable();
-    });
+export async function migrate(d) {
+  // Keep the irreversible baseline out of subsequent rollback batches.
+  const [applied] = await d.migrate.list();
+  if (!applied.length) await d.migrate.up({ name: "001_initial_schema.mjs" });
+  return d.migrate.latest();
+}
+
+export async function seed(d, seedDemo = false) {
+  await seedCatalogue(d);
+  if (seedDemo) await seedProfiles(d);
+}
+
+export async function init(d, seedDemo = false) {
+  await migrate(d);
+  await seed(d, seedDemo);
   return d;
 }
+export function configuredDatabase() {
+  return demo
+    ? connect("sqlite", "data/demo.db")
+    : connect(
+        process.env.DATABASE_PROVIDER || "sqlite",
+        process.env.DATABASE_URL,
+      );
+}
 export function database() {
-  return (globalThis.brickDB ??= init(
-    demo
-      ? connect("sqlite", "data/demo.db")
-      : connect(
-          process.env.DATABASE_PROVIDER || "sqlite",
-          process.env.DATABASE_URL,
-        ),
-    demo,
-  ));
+  return (globalThis.brickDB ??= Promise.resolve(configuredDatabase()));
 }
 export function check(ok, message = "Action unavailable") {
   if (!ok) throw new Error(message, { cause: "public" });
