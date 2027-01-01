@@ -46,3 +46,33 @@ test("an incomplete schema is not marked as migrated", async (t) => {
   await assert.rejects(init(db), /Incomplete legacy table members/);
   assert.deepEqual(await db("knex_migrations"), []);
 });
+
+test("set_parts conversion keeps colour zero, quantities and spare distinctions", async (t) => {
+  const d = connect("sqlite", ":memory:");
+  t.after(() => d.destroy());
+  await d.migrate.up({ name: "001_initial_schema.mjs" });
+  await d.migrate.up({ name: "002_relational_inventory.mjs" });
+  const rows = [0, 1].map((is_spare) => ({
+    batch: "active",
+    set_num: "123-1",
+    part_num: "3001",
+    color_id: "0",
+    is_spare,
+    quantity: 2 - is_spare,
+  }));
+  await d("set_parts").insert(rows);
+  await d.migrate.latest();
+  const columns = await d("set_parts").columnInfo();
+  assert.equal(columns.color_id.type, "integer");
+  assert.equal(columns.is_spare.type, "boolean");
+  assert.deepEqual(
+    await d("set_parts").orderBy("is_spare"),
+    rows.map((r) => ({ ...r, color_id: 0 })),
+  );
+  await assert.rejects(
+    d("set_parts").insert({ ...rows[0], is_spare: 2 }),
+    /CHECK/,
+  );
+  await d.migrate.rollback();
+  assert.deepEqual(await d("set_parts").orderBy("is_spare"), rows);
+});

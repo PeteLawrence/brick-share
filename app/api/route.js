@@ -1,3 +1,5 @@
+import { measureRequest, monitor } from "../../performance.mjs";
+import { shortagesByCopy } from "../../shortages.mjs";
 import { databaseStatus } from "../../database-status.mjs";
 import { browseCatalogue, catalogueFilters } from "../../catalogue.mjs";
 import {
@@ -84,6 +86,9 @@ async function run(req) {
   check(req.headers.get("x-brick") === "1");
   const b = await req.json(),
     a = name.parse(b.action);
+  return measureRequest(a, () => dispatch(req, b, a));
+}
+async function dispatch(req, b, a) {
   const { jar, cookie, token, d, me } = await session();
   async function login(member) {
     const value = uid() + uid();
@@ -285,6 +290,10 @@ async function run(req) {
         )
         .select("copies.*", "catalog.*")
         .orderBy("copies.created", "desc");
+      const tracked = await shortagesByCopy(
+        t,
+        items.filter((i) => !i.complete).map((i) => i.id),
+      );
       const byId = new Map(items.map((i) => [i.id, i]));
       const canBrowse = (i) =>
         i.owner === me.id ||
@@ -363,7 +372,7 @@ async function run(req) {
             shortages: undefined,
             missingParts: i.complete
               ? undefined
-              : JSON.parse(i.shortages || "[]").map(
+              : (tracked.get(i.id) || []).map(
                   ({ missing, color, num, spare }) => ({
                     missing,
                     color,
@@ -379,6 +388,13 @@ async function run(req) {
         ),
       };
     });
+  }
+  if (a === "databasePerformance") {
+    check(me.isAdmin && !demo);
+    const range = z
+      .union([z.literal(15), z.literal(60), z.literal(1440), z.literal(10080)])
+      .parse(b.range);
+    return monitor(d).report(range);
   }
   if (a === "databaseStatus") {
     check(me.isAdmin && !demo);
@@ -424,7 +440,9 @@ async function run(req) {
       const job = await beginImport(d);
       check(job, "An import is already running");
       after(async () => {
-        await populate(d, job).catch(console.error);
+        await measureRequest("importJob", () => populate(d, job)).catch(
+          console.error,
+        );
       });
     }
     const { updated, status, job, started } = await d("imports").first(
@@ -613,6 +631,9 @@ async function session() {
   return { jar, cookie, token, d, me };
 }
 export async function GET(req) {
+  return measureRequest("photo", () => photoResponse(req));
+}
+async function photoResponse(req) {
   const { me, d } = await session();
   if (!me) return new Response(null, { status: 401 });
   const friends = await connections(d, me.id);

@@ -103,8 +103,34 @@ export async function databaseStatus(db) {
     .catch(() => null);
   const tables = await tableDetails(db, engine).catch(() => null);
   const pool = db.client.pool;
+  const info = await db("imports").first();
+  const duration =
+    Number(info.durationMs) ||
+    (!info.job && info.updated > info.started
+      ? Number(info.updated) - Number(info.started)
+      : 0);
+  const sets = info.batch
+    ? Number(
+        (
+          await db("rb_sets")
+            .where({ batch: info.batch })
+            .count({ n: "*" })
+            .first()
+        ).n,
+      )
+    : 0;
+  const lastImport =
+    duration > 0 && sets
+      ? { duration, sets, updated: Number(info.updated) }
+      : null;
+  const sqlite =
+    engine.name === "SQLite"
+      ? await sqliteDetails(db, info).catch(() => null)
+      : null;
   return {
     engine: engine.name,
+    sqlite,
+    lastImport,
     tables,
     version: row.version,
     latency,
@@ -115,5 +141,36 @@ export async function databaseStatus(db) {
     max: pool.max,
     waiting: pool.numPendingAcquires(),
     checkedAt: Date.now(),
+  };
+}
+
+async function sqliteDetails(db, info) {
+  const [stats] = await db.raw(
+    "SELECT page_size AS pageSize, freelist_count * page_size AS unused FROM pragma_page_size(), pragma_freelist_count()",
+  );
+  const [mode] = await db.raw("PRAGMA journal_mode");
+  const plans = [];
+  for (const [name, sql] of [
+    [
+      "Load inventory",
+      "SELECT * FROM set_parts WHERE batch = ? AND set_num = ?",
+    ],
+    [
+      "Find part usage",
+      "SELECT set_num,is_spare,sum(quantity) FROM set_parts WHERE batch = ? AND part_num = ? GROUP BY set_num,is_spare",
+    ],
+    [
+      "Find minifigures",
+      "SELECT fig_num,quantity FROM set_minifigs WHERE batch = ? AND set_num = ?",
+    ],
+  ]) {
+    const rows = await db.raw("EXPLAIN QUERY PLAN " + sql, [info.batch, ""]);
+    plans.push({ name, steps: rows.map((r) => r.detail) });
+  }
+  return {
+    ...stats,
+    journal: mode.journal_mode,
+    optimizedAt: metric(info.optimizedAt),
+    plans,
   };
 }

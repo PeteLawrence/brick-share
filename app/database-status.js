@@ -1,3 +1,4 @@
+import { DatabasePerformance } from "./database-performance";
 import { useEffect, useState } from "react";
 import { Database, Timer, RefreshCw } from "lucide-react";
 import { Hero } from "./hero";
@@ -40,7 +41,7 @@ export function DatabaseStatus({ api }) {
           status
             ? [
                 [Database, status.engine, "engine"],
-                [Timer, status.latency, "ms query time"],
+                [Timer, status.latency, "ms connection check"],
               ]
             : []
         }
@@ -78,6 +79,37 @@ export function DatabaseStatus({ api }) {
             {[
               ["Total database size", storage(status.bytes)],
               ["Server version", status.version],
+              ...(status.lastImport
+                ? [
+                    [
+                      "Last inventory import",
+                      new Date(status.lastImport.updated).toLocaleString(),
+                    ],
+                    [
+                      "Import duration",
+                      (status.lastImport.duration / 1000).toFixed(1) +
+                        " s · " +
+                        (
+                          (status.lastImport.sets * 1000) /
+                          status.lastImport.duration
+                        ).toFixed(1) +
+                        " sets/s",
+                    ],
+                  ]
+                : []),
+              ...(status.sqlite
+                ? [
+                    ["Journal mode", status.sqlite.journal.toUpperCase()],
+                    ["Page size", status.sqlite.pageSize + " bytes"],
+                    ["Unused pages", storage(status.sqlite.unused)],
+                    [
+                      "Last app optimisation check",
+                      status.sqlite.optimizedAt
+                        ? new Date(status.sqlite.optimizedAt).toLocaleString()
+                        : "Not recorded",
+                    ],
+                  ]
+                : []),
               ["Last applied migration", status.migration ?? "Unavailable"],
               [
                 "App connection pool",
@@ -96,6 +128,21 @@ export function DatabaseStatus({ api }) {
               </div>
             ))}
           </dl>
+          <DatabasePerformance api={api} attempt={attempt} />
+          {status.sqlite && (
+            <details className="adminList dbPlans">
+              <summary>SQLite query plans</summary>
+              <p>Representative lookups against the current indexes.</p>
+              {status.sqlite.plans.map((plan) => (
+                <section key={plan.name}>
+                  <strong>{plan.name}</strong>
+                  {plan.steps.map((line, i) => (
+                    <code key={i}>{line}</code>
+                  ))}
+                </section>
+              ))}
+            </details>
+          )}
           <section className="adminList databaseTables">
             <h2>Tables{status.tables && " (" + status.tables.length + ")"}</h2>
             {!status.tables ? (
