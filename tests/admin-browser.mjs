@@ -71,6 +71,29 @@ try {
   }
   await register(a, root, "Owner");
   await click(a, "Account");
+  await click(a, "Database status");
+  assert.equal(a.url(), root + "/database");
+  await a.getByText("SQLite", { exact: true }).waitFor();
+  await a.getByRole("rowheader", { name: "members", exact: true }).waitFor();
+  const total = a
+    .locator(".databaseDetails .between")
+    .filter({ hasText: "Total database size" })
+    .locator("dd");
+  assert.match(await total.innerText(), /[\d.,]+ [KMGT]B/);
+  assert.equal(
+    await a.locator(".adminIntro").getByText("Total database size").count(),
+    0,
+  );
+  await a.setViewportSize({ width: 390, height: 844 });
+  await a.reload();
+  await total.waitFor();
+  const bounds = await total.boundingBox();
+  assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 844);
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390);
+  await a.setViewportSize({ width: 1280, height: 720 });
+  await click(a, "Refresh");
+  await a.getByText("Connected", { exact: true }).waitFor();
+  await click(a, "Account");
   await click(a, "Catalogue");
   assert.equal(a.url(), root + "/catalogue");
   await a.reload();
@@ -259,6 +282,14 @@ try {
   await b.getByRole("button", { name: "Account" }).click();
   assert.equal(await b.getByText("User Management").count(), 0);
   assert.equal(await b.getByText("Catalogue").count(), 0);
+  assert.equal(await b.getByText("Database status").count(), 0);
+  await b.goto(root + "/database");
+  await b.getByText("Administrator access required.").waitFor();
+  const denied = await b.request.post(root + "/api", {
+    headers: { "x-brick": "1" },
+    data: { action: "databaseStatus" },
+  });
+  assert.deepEqual(await denied.json(), { error: "Action unavailable" });
   await b.goto(root + "/inventory-refresh");
   await b.getByText("Administrator access required.").waitFor();
   await click(b, "Account");

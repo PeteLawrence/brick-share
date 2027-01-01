@@ -3,6 +3,7 @@ import { Inventory, Catalogue, Minifigures } from "./inventory";
 import { readRoute, routeUrl } from "./routes.mjs";
 import { useState, useEffect, useRef } from "react";
 import {
+  Database,
   Search,
   Send,
   History,
@@ -394,6 +395,7 @@ function Finder({ pick }) {
     </>
   );
 }
+import { DatabaseStatus } from "./database-status";
 import { Management, AddAccount, PrivateLink, Recovery } from "./management";
 function Auth({ data, act }) {
   const invite = new URLSearchParams(location.search).get("invite");
@@ -967,6 +969,12 @@ export default function Home() {
                       Catalogue
                     </button>
                   )}
+                  {data.admin && !data.demo && (
+                    <button onClick={() => go(10)}>
+                      <Database />
+                      Database status
+                    </button>
+                  )}
                   <button onClick={() => go(7)}>
                     <LayoutDashboard />
                     Dashboard
@@ -1217,7 +1225,13 @@ export default function Home() {
                 )}
               </div>
             )}
-            {page === 9 ? (
+            {page === 10 ? (
+              data.admin && !data.demo ? (
+                <DatabaseStatus api={api} />
+              ) : (
+                <p>Administrator access required.</p>
+              )
+            ) : page === 9 ? (
               data.admin && !data.demo ? (
                 <Catalogue
                   api={api}
@@ -2031,6 +2045,10 @@ export default function Home() {
                     <button onClick={() => go(9)}>
                       <BookOpen />
                       Catalogue
+                    </button>
+                    <button onClick={() => go(10)}>
+                      <Database />
+                      Database status
                     </button>
                   </>
                 )

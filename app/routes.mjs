@@ -9,6 +9,7 @@ export const paths = [
   "/dashboard",
   "/users",
   "/catalogue",
+  "/database",
 ];
 
 const tabs = {
