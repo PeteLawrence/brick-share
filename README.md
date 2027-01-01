@@ -207,3 +207,30 @@ When using Docker, run the transfer command in a one-off service with the same e
 
 - The browser workflow uses a local SMTP test server, checks activity links, reminders and the email opt-out. The inbox tests exercise a temporary SMTP error and retry, so one simulated failure message is expected.
 - After building, run `CHROMIUM_PATH=/usr/bin/chromium node tests/admin-browser.mjs` to test account management, invitations, permissions and password recovery on port 3154 with local SMTP.
+
+### Relational inventory storage
+
+Back up the database before applying migration 002. It moves missing pieces and substitutions into `copy_shortages` and retains per-piece display details for parts that later disappear. Portable exports still use the version 1 format. Restoring the backup is required to roll back this migration.
+
+Run **Account → Catalogue → Inventory refresh → Refresh inventory** once after upgrading. The existing compressed catalogue remains readable until publication succeeds. A refresh stages the source CSV rows in `rb_*` tables, keeps all inventory versions and builds `set_parts` and `set_minifigs` from the latest versions. The importer also keeps one image per part and colour in `rb_variants`. The previous batch and old compressed inventories are cleared after publication. Allow disk space for both batches, their indexes and the temporary SQLite database.
+
+Scope queries to the published batch, including when joining reference tables. For example, to find sets with a spare red 3001 brick, run
+
+```sql
+SELECT p.set_num, p.quantity
+FROM set_parts p
+JOIN imports i ON i.batch = p.batch
+WHERE p.part_num = '3001' AND p.color_id = 4 AND p.is_spare = TRUE;
+```
+
+### Monitoring database performance
+
+Open **Account → Database status** as an administrator outside demo mode. The connection check times a version lookup. Use **Performance** to inspect actual queries. It refreshes every 30 seconds while the page is visible. The page’s Refresh button also reloads storage details, connection counts and query plans.
+
+Select 15 minutes, 1 hour, 24 hours or 7 days. Switch the chart between estimated P95, queries per second and slow query counts. Select a bar to see its time and value. Rates average over the selected interval, including idle minutes and time before monitoring started. The current minute is partial.
+
+- Query durations cover Knex statement execution through response processing. Pool acquisition time is measured separately. Durations exclude network time to the browser. Each operation includes the session lookup and other queries made by that request.
+- P95 uses a timing histogram with eight buckets per doubling of duration. Slow queries take at least 100 ms by default. Set `DB_SLOW_MS` to a positive millisecond value and restart the server (recreate the container for Compose). Changes affect new measurements only.
+- Dashboard checks and metric writes are excluded. Imports and background jobs have separate rows and do not affect interactive totals. SQLite locks count failed busy or locked operations.
+- The server saves completed minutes to `database_metrics` once per minute and expires them after seven days. Restarting can discard unsaved minutes. The metrics contain counters and timing distributions by fixed operation label. SQL, parameters, request bodies, member identifiers and error text are excluded. Portable collection exports omit monitoring history.
+- SQLite diagnostics include reusable space inside the file, journal mode, page size and example query plans. After a successful inventory refresh, BrickShare runs `PRAGMA optimize` and records the check time. SQLite decides whether statistics need updating. Import timing ends when the new catalogue is published, before cleanup.

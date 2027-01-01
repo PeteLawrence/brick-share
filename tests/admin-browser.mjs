@@ -87,6 +87,15 @@ try {
   await a.setViewportSize({ width: 390, height: 844 });
   await a.reload();
   await total.waitFor();
+  await a.getByRole("rowheader", { name: "Load collection" }).waitFor();
+  await a.getByLabel("Performance history").selectOption("10080");
+  await a.getByLabel("Chart metric").selectOption("rate");
+  await a.locator(".dbPlot button").last().click();
+  assert.equal(
+    await a.evaluate(() => document.documentElement.scrollWidth),
+    390,
+  );
+  await a.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   const bounds = await total.boundingBox();
   assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 844);
   assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390);
@@ -290,6 +299,11 @@ try {
     data: { action: "databaseStatus" },
   });
   assert.deepEqual(await denied.json(), { error: "Action unavailable" });
+  const metrics = await b.request.post(root + "/api", {
+    headers: { "x-brick": "1" },
+    data: { action: "databasePerformance", range: 15 },
+  });
+  assert.deepEqual(await metrics.json(), { error: "Action unavailable" });
   await b.goto(root + "/inventory-refresh");
   await b.getByText("Administrator access required.").waitFor();
   await click(b, "Account");

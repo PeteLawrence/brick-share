@@ -1,3 +1,4 @@
+import { shortagesByCopy, migrateShortages } from "./shortages.mjs";
 import { backfill } from "./notifications.mjs";
 import { writeFile, readFile } from "node:fs/promises";
 import { clearConditionNotes, connect, init, tables } from "./db.mjs";
@@ -23,6 +24,12 @@ try {
     const rows = await d.transaction(async (t) => {
       const data = { version: 1 };
       for (const key of keys) data[key] = await t(key);
+      const tracked = await shortagesByCopy(
+        t,
+        data.copies.map((c) => c.id),
+      );
+      for (const c of data.copies)
+        c.shortages = JSON.stringify(tracked.get(c.id) || []);
       return data;
     });
     await writeFile(path, JSON.stringify(rows), { flag: "wx", mode: 0o600 });
@@ -52,6 +59,7 @@ try {
           await (key === "catalog" ? q.onConflict("code").merge() : q);
         }
       await clearConditionNotes(t);
+      await migrateShortages(t);
       if (!data.notifications.length) await backfill(t);
     });
   }

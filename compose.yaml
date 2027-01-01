@@ -6,6 +6,7 @@ services:
     volumes:
       - brick-data:/app/data
     environment:
+      DB_SLOW_MS: ${DB_SLOW_MS:-100}
       DATABASE_PROVIDER: ${DATABASE_PROVIDER:-sqlite}
       DATABASE_URL: ${DATABASE_URL:-file:./data/brickshare.db}
       SECURE_COOKIE: ${SECURE_COOKIE:-0}

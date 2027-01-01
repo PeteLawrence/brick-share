@@ -225,3 +225,69 @@ test("catalogue filters combine with search before pagination", async (t) => {
   ])
     assert.equal((await browse("figures", filters)).total, 0);
 });
+
+test("legacy inventories and missing pieces survive migration and a failed staged import", async (t) => {
+  const d = connect("sqlite", ":memory:");
+  t.after(() => d.destroy());
+  await d.migrate.up({ name: "001_initial_schema.mjs" });
+  const { gzipSync } = await import("node:zlib");
+  const pack = (value) => gzipSync(JSON.stringify(value)).toString("base64");
+  const brick = {
+    key: JSON.stringify(["3001", "1", 0]),
+    num: "3001",
+    name: "Brick, 2 x 4",
+    color: "Red",
+    qty: 2,
+    spare: 0,
+    image: "/icon.svg",
+  };
+  await d("imports").update({
+    batch: "previous",
+    matching: pack({ palette: [], links: [], variants: [] }),
+  });
+  await d("inventories").insert({
+    batch: "previous",
+    code: "21338-1",
+    parts: pack([brick]),
+    minifigs: "[]",
+  });
+  await d("copies").insert({
+    id: "copy",
+    code: "21338-1",
+    shortages: JSON.stringify([{ ...brick, missing: 1 }]),
+  });
+  await init(d);
+  const copy = await d("copies").first();
+  assert.equal(copy.shortages, "[]");
+  assert.deepEqual(
+    await d("copy_shortages").first("num", "color_id", "missing"),
+    { num: "3001", color_id: "1", missing: 1 },
+  );
+  const before = await partsFor(d, copy);
+  assert.equal(before[0].missing, 1);
+  const failed = await beginImport(d);
+  await assert.rejects(
+    populate(d, failed, (file) => {
+      if (file === "inventory_parts") throw Error("interrupted");
+      return fixture(file);
+    }),
+    /interrupted/,
+  );
+  assert.equal(await d("rb_sets").where({ batch: failed }).first(), undefined);
+  assert.deepEqual(await partsFor(d, copy), before);
+  const batch = await beginImport(d);
+  await populate(d, batch, fixture);
+  assert.deepEqual(await partsFor(d, copy), before);
+  assert.equal(
+    (await d("rb_inventories").where({ batch, set_num: copy.code })).length,
+    2,
+  );
+  assert.equal(
+    (await d("set_parts").where({ batch, set_num: copy.code }).first())
+      .quantity,
+    2,
+  );
+  assert.equal(await d("inventories").first(), undefined);
+  assert.equal(await d("partUsage").first(), undefined);
+  assert.equal((await d("imports").first()).matching, null);
+});

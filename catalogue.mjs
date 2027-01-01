@@ -1,5 +1,6 @@
 import {
   matchingIndex,
+  figureRows,
   partUsage,
   partsFor,
   minifigsFor,
@@ -9,23 +10,28 @@ const labels = { A: "Alternate", M: "Mould", P: "Print", T: "Pattern" };
 const pageSize = 24;
 
 // Build the reverse minifigure lookup once per published inventory.
-async function figureIndex(d, batch) {
+async function figureIndex(d, { batch, legacy }) {
   const figures = new Map();
-  for (const row of await d("inventories")
-    .where({ batch })
-    .select("code", "minifigs")
-    .whereNot("minifigs", "[]")) {
-    for (const f of JSON.parse(row.minifigs)) {
-      if (!figures.has(f.number))
-        figures.set(f.number, {
-          id: f.number,
-          name: f.name,
-          image: f.image,
-          pieces: f.pieces,
-          sets: new Map(),
-        });
-      figures.get(f.number).sets.set(row.code, f.qty);
-    }
+  const rows = legacy
+    ? (
+        await d("inventories")
+          .where({ batch })
+          .whereNot("minifigs", "[]")
+          .select("code", "minifigs")
+      ).flatMap((row) =>
+        JSON.parse(row.minifigs).map((f) => ({ ...f, code: row.code })),
+      )
+    : await figureRows(d, batch).select("s.set_num as code");
+  for (const f of rows) {
+    if (!figures.has(f.number))
+      figures.set(f.number, {
+        id: f.number,
+        name: f.name,
+        image: f.image,
+        pieces: f.pieces,
+        sets: new Map(),
+      });
+    figures.get(f.number).sets.set(f.code, f.qty);
   }
   return figures;
 }
@@ -78,7 +84,7 @@ export async function browseCatalogue(
     colors = index?.colors || new Map(),
     graph = index?.graph || new Map();
   if (index && !index.figureIndex) {
-    index.figureIndex = figureIndex(d, index.batch).catch((e) => {
+    index.figureIndex = figureIndex(d, index).catch((e) => {
       delete index.figureIndex;
       throw e;
     });

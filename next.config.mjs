@@ -1,6 +1,7 @@
 import { paths } from "./app/routes.mjs";
 
 export default {
+  allowedDevOrigins: ["192.168.1.169"],
   async redirects() {
     return [
       {

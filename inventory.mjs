@@ -1,7 +1,8 @@
+import { shortagesByCopy } from "./shortages.mjs";
 import SQLite from "better-sqlite3";
 import { parse } from "csv-parse";
 import { pipeline } from "node:stream/promises";
-import { createGunzip, gzipSync, gunzipSync } from "node:zlib";
+import { createGunzip, gunzipSync } from "node:zlib";
 import { randomUUID } from "node:crypto";
 
 async function download(file) {
@@ -73,6 +74,21 @@ async function backfillUsage(d, batch) {
 }
 
 export async function partUsage(d, index, num) {
+  if (!index.legacy) {
+    const usage = new Map();
+    for (const row of await d("set_parts")
+      .where({ batch: index.batch, part_num: num })
+      .select("set_num", "is_spare")
+      .sum({ qty: "quantity" })
+      .groupBy("set_num", "is_spare")) {
+      if (!usage.has(row.set_num))
+        usage.set(row.set_num, { regular: 0, spare: 0 });
+      usage.get(row.set_num)[row.is_spare ? "spare" : "regular"] = Number(
+        row.qty,
+      );
+    }
+    return usage;
+  }
   if (!index.usageReady)
     index.usageReady = backfillUsage(d, index.batch).catch((e) => {
       delete index.usageReady;
@@ -89,13 +105,32 @@ export async function partUsage(d, index, num) {
   return usage;
 }
 
+const batchTables = [
+  "inventories",
+  "partUsage",
+  "rb_themes",
+  "rb_sets",
+  "rb_parts",
+  "rb_colors",
+  "rb_minifigs",
+  "rb_inventories",
+  "rb_inventory_parts",
+  "rb_inventory_sets",
+  "rb_inventory_minifigs",
+  "rb_part_relationships",
+  "rb_variants",
+  "set_parts",
+  "set_minifigs",
+];
+async function insertRows(t, table, rows) {
+  for (let i = 0; i < rows.length; i += 120)
+    await t(table).insert(rows.slice(i, i + 120));
+}
 export async function populate(d, job, source = download) {
   // Use a temporary on-disk index so millions of rows needn't fit in JS memory.
   const tmp = new SQLite("");
   try {
     const themes = new Map(),
-      colors = new Map(),
-      names = new Map(),
       ids = new Map(),
       children = new Map(),
       sets = [];
@@ -107,31 +142,42 @@ export async function populate(d, job, source = download) {
       )
         throw Error("Import superseded");
       let count = 0;
+      const table = "rb_" + file;
+      const fields = Object.keys(await d(table).columnInfo()).filter(
+        (k) => k !== "batch",
+      );
+      let pending = [];
+      async function flush() {
+        if (pending.length)
+          await d.transaction((t) => insertRows(t, table, pending));
+        pending = [];
+      }
       await pipeline(
         await source(file),
         createGunzip(),
         parse({ columns: true, bom: true }),
         async (rows) => {
           for await (const row of rows) {
-            consume(row);
+            consume?.(row);
+            const record = { batch: job };
+            for (const field of fields)
+              record[field] =
+                field === "is_spare"
+                  ? +/^true$/i.test(row[field])
+                  : (row[field] ?? null);
+            pending.push(record);
+            if (pending.length === 2400) await flush();
             count++;
           }
         },
       );
+      await flush();
       if (!count) throw Error("Empty " + file);
     }
     await read("themes", (r) => themes.set(r.id, r.name));
-    const palette = [],
-      links = [];
-    await read("colors", (r) => {
-      colors.set(r.id, r.name);
-      palette.push([r.id, r.name, r.rgb, r.is_trans]);
-    });
-    await read("part_relationships", (r) => {
-      if (["P", "T", "M", "A"].includes(r.rel_type))
-        links.push([r.child_part_num, r.parent_part_num, r.rel_type]);
-    });
-    await read("parts", (r) => names.set(r.part_num, r.name));
+    await read("colors");
+    await read("part_relationships");
+    await read("parts");
     await read("sets", (r) =>
       sets.push({
         code: r.set_num,
@@ -142,15 +188,8 @@ export async function populate(d, job, source = download) {
         image: r.img_url,
       }),
     );
-    const figures = new Map();
-    await read("minifigs", (r) =>
-      figures.set(r.fig_num, {
-        number: r.fig_num,
-        name: r.name,
-        pieces: +r.num_parts,
-        image: r.img_url,
-      }),
-    );
+    const figures = new Set();
+    await read("minifigs", (r) => figures.add(r.fig_num));
     await read("inventories", (r) => {
       if (!ids.has(r.set_num) || +r.version > +ids.get(r.set_num).version)
         ids.set(r.set_num, r);
@@ -178,68 +217,56 @@ export async function populate(d, job, source = download) {
     );
     tmp.exec("COMMIT; CREATE INDEX by_id ON pieces(id)");
     // Index only colour combinations that actually occur in the download.
-    const variants = [];
-    // Keep one non-empty photo per part and colour, including non-spares.
-    for (const { num, color, image } of tmp
+    let variants = [];
+    for (const row of tmp
       .prepare(
-        "SELECT num,color,max(image) AS image FROM pieces GROUP BY num,color ORDER BY num",
+        "SELECT num as part_num,color as color_id,max(image) AS img_url FROM pieces GROUP BY num,color",
       )
       .iterate()) {
-      if (variants.at(-1)?.[0] !== num)
-        variants.push([num, names.get(num) || num, [], []]);
-      const [, , ids, images] = variants.at(-1);
-      ids.push(color);
-      images.push(image);
+      variants.push({ batch: job, ...row });
+      if (variants.length === 2400) {
+        await d.transaction((t) => insertRows(t, "rb_variants", variants));
+        variants = [];
+      }
     }
-    const matching = gzipSync(JSON.stringify({ palette, links, variants }), {
-      level: 1,
-    }).toString("base64");
+    await insertRows(d, "rb_variants", variants);
     const query = tmp.prepare("SELECT * FROM pieces WHERE id=?");
-    function collect(code, scale, map, minifigs, path) {
+    function collect(code, scale, map, minifigs, path, codeRoot = code) {
       const id = ids.get(code)?.id;
       if (!id || path.includes(id)) return;
       for (const r of query.iterate(+id)) {
         const key = JSON.stringify([r.num, r.color, r.spare]);
         if (!map.has(key))
           map.set(key, {
-            key,
-            num: r.num,
-            color: colors.get(r.color) || r.color,
-            name: names.get(r.num) || r.num,
-            spare: r.spare,
-            image: r.image,
-            qty: 0,
+            batch: job,
+            set_num: codeRoot,
+            part_num: r.num,
+            color_id: Number(r.color),
+            is_spare: Boolean(r.spare),
+            quantity: 0,
           });
-        map.get(key).qty += r.qty * scale;
+        map.get(key).quantity += r.qty * scale;
       }
       for (const [child, n] of children.get(id) || []) {
         if (figures.has(child)) {
-          if (!minifigs.has(child))
-            minifigs.set(child, { ...figures.get(child), qty: 0 });
-          minifigs.get(child).qty += n * scale;
+          minifigs.set(child, (minifigs.get(child) || 0) + n * scale);
         }
-        collect(child, n * scale, map, minifigs, [...path, id]);
+        collect(child, n * scale, map, minifigs, [...path, id], codeRoot);
       }
     }
-    const usage = new Map();
     let total = 0;
     for (let i = 0; i < sets.length; i += 40) {
-      const chunk = sets.slice(i, i + 40);
-      const rows = chunk.map(({ code }) => {
-        const map = new Map();
-        const minifigs = new Map();
+      const rows = [],
+        figRows = [];
+      for (const { code } of sets.slice(i, i + 40)) {
+        const map = new Map(),
+          minifigs = new Map();
         collect(code, 1, map, minifigs, []);
-        recordUsage(usage, code, map.values());
+        for (const row of map.values()) rows.push(row);
+        for (const [fig_num, quantity] of minifigs)
+          figRows.push({ batch: job, set_num: code, fig_num, quantity });
         total += map.size;
-        return {
-          batch: job,
-          code,
-          minifigs: JSON.stringify([...minifigs.values()]),
-          parts: gzipSync(JSON.stringify([...map.values()]), {
-            level: 1,
-          }).toString("base64"),
-        };
-      });
+      }
       await d.transaction(async (t) => {
         if (
           i % 1000 === 0 &&
@@ -250,19 +277,21 @@ export async function populate(d, job, source = download) {
             }))
         )
           throw Error("Import superseded");
-        await t("inventories").insert(rows);
+        await insertRows(t, "set_parts", rows);
+        await insertRows(t, "set_minifigs", figRows);
       });
     }
     if (!total) throw Error("No parts matched");
-    await saveUsage(d, job, usage);
+
     await d.transaction(async (t) => {
       if (
         !(await t("imports")
           .where({ job })
           .update({
             batch: job,
-            matching,
+            matching: null,
             updated: Date.now(),
+            durationMs: t.raw("? - ??", [Date.now(), "started"]),
             status: sets.length + " sets imported",
           }))
       )
@@ -274,15 +303,27 @@ export async function populate(d, job, source = download) {
           .ignore();
     });
     // Publication has committed. A cleanup failure can wait for the next refresh.
-    for (const table of ["inventories", "partUsage"])
-      await d(table).whereNot({ batch: job }).del().catch(console.error);
+    for (const table of batchTables)
+      await d(table)
+        .whereNot({ batch: job })
+        .whereExists(d("imports").where({ batch: job, job }))
+        .del()
+        .catch(console.error);
+    if (d.client.config.client === "better-sqlite3") {
+      try {
+        await d.raw("PRAGMA optimize");
+        await d("imports").where({ job }).update({ optimizedAt: Date.now() });
+      } catch {
+        console.warn("SQLite optimisation check failed");
+      }
+    }
     await d("imports").where({ job }).update({ job: null });
   } catch (e) {
     await d("imports").where({ job }).update({
       job: null,
       status: "Refresh failed. Check server logs and retry.",
     });
-    for (const table of ["inventories", "partUsage"])
+    for (const table of batchTables)
       await d(table)
         .where({ batch: job })
         .whereNotIn("batch", d("imports").select("batch").whereNotNull("batch"))
@@ -302,15 +343,94 @@ function current(d, field = "parts") {
     .join("imports", "imports.batch", "inventories.batch")
     .select("code", field);
 }
+async function relationalBatch(d) {
+  const row = await d("imports").first("batch");
+  return row?.batch &&
+    (await d("rb_sets").where({ batch: row.batch }).first("set_num"))
+    ? row.batch
+    : null;
+}
+export function figureRows(d, batch) {
+  return d("set_minifigs as s")
+    .join("rb_minifigs as f", function () {
+      this.on("s.batch", "f.batch").andOn("s.fig_num", "f.fig_num");
+    })
+    .where("s.batch", batch)
+    .select(
+      "f.fig_num as number",
+      "f.name",
+      "f.num_parts as pieces",
+      "f.img_url as image",
+      "s.quantity as qty",
+    );
+}
 export async function minifigsFor(d, code) {
+  const batch = await relationalBatch(d);
+  if (batch) return figureRows(d, batch).where("s.set_num", code);
   const row = await current(d, "minifigs").where({ code }).first();
   return JSON.parse(row?.minifigs || "[]");
 }
-export async function partsFor(d, item) {
-  const rows = unpack(await current(d).where({ code: item.code }).first());
-  const missing = new Map(
-    JSON.parse(item.shortages || "[]").map((p) => [p.key, p]),
+async function loadParts(d, codes, candidates) {
+  const batch = await relationalBatch(d);
+  if (!batch)
+    return new Map(
+      (await current(d).whereIn("code", codes)).map((r) => [r.code, unpack(r)]),
+    );
+  // Cast the inventory side so the CSV reference indexes remain usable.
+  const colorKey = d.raw(
+    d.client.config.client === "mysql2"
+      ? "CAST(?? AS CHAR)"
+      : "CAST(?? AS TEXT)",
+    ["s.color_id"],
   );
+  const query = d("set_parts as s")
+    .where("s.batch", batch)
+    .whereIn("s.set_num", codes)
+    .leftJoin("rb_parts as p", function () {
+      this.on("p.batch", "s.batch").andOn("p.part_num", "s.part_num");
+    })
+    .leftJoin("rb_colors as c", function () {
+      this.on("c.batch", "s.batch").andOn("c.id", colorKey);
+    })
+    .leftJoin("rb_variants as v", function () {
+      this.on("v.batch", "s.batch")
+        .andOn("v.part_num", "s.part_num")
+        .andOn("v.color_id", colorKey);
+    })
+    .select(
+      "s.set_num",
+      "s.part_num as num",
+      "s.color_id",
+      "s.quantity as qty",
+      "s.is_spare as spare",
+      "p.name",
+      "c.name as color",
+      "v.img_url as image",
+    );
+  if (candidates)
+    query
+      .where("s.is_spare", true)
+      .whereIn("s.part_num", [
+        ...new Set([...candidates.values()].map((p) => p.num)),
+      ]);
+  const result = new Map();
+  for (const { set_num, color_id, ...p } of await query) {
+    // Existing shortage keys use string colour IDs and numeric spare flags.
+    p.spare = Number(p.spare);
+    p.key = JSON.stringify([p.num, String(color_id), p.spare]);
+    p.name ||= p.num;
+    p.color ||= String(color_id);
+    if (!result.has(set_num)) result.set(set_num, []);
+    result.get(set_num).push(p);
+  }
+  return result;
+}
+export async function partsFor(d, item) {
+  const rows = (await loadParts(d, [item.code])).get(item.code) || [];
+  const tracked = item.id
+    ? (await shortagesByCopy(d, [item.id])).get(item.id)
+    : [];
+  const missing = new Map((tracked || []).map((p) => [p.key, p]));
   const saved = [...missing.values()].filter((p) => p.alternate);
   if (saved.length) {
     const index = await matchingIndex(d);
@@ -334,11 +454,42 @@ export async function matchingIndex(d) {
   const { batch } = await d("imports").first("batch");
   if (!batch) return null;
   if (cache?.batch === batch) return cache;
-  const row = await d("imports").where({ batch }).first("matching");
-  if (!row?.matching) return null;
-  const { palette, links, variants } = JSON.parse(
-    gunzipSync(Buffer.from(row.matching, "base64")),
-  );
+  const legacy = !(await relationalBatch(d));
+  let palette = [],
+    links = [],
+    variants = [];
+  if (legacy) {
+    const row = await d("imports").where({ batch }).first("matching");
+    if (!row?.matching) return null;
+    ({ palette, links, variants } = JSON.parse(
+      gunzipSync(Buffer.from(row.matching, "base64")),
+    ));
+  } else {
+    for (const r of await d("rb_colors").where({ batch }))
+      palette.push([r.id, r.name, r.rgb, r.is_trans]);
+    for (const r of await d("rb_part_relationships")
+      .where({ batch })
+      .whereIn("rel_type", ["P", "T", "M", "A"]))
+      links.push([r.child_part_num, r.parent_part_num, r.rel_type]);
+    const names = new Map(
+      (await d("rb_parts").where({ batch }).select("part_num", "name")).map(
+        (p) => [p.part_num, p.name],
+      ),
+    );
+    for (const r of await d("rb_variants")
+      .where({ batch })
+      .orderBy(["part_num", "color_id"])) {
+      if (variants.at(-1)?.[0] !== r.part_num)
+        variants.push([
+          r.part_num,
+          names.get(r.part_num) || r.part_num,
+          [],
+          [],
+        ]);
+      variants.at(-1)[2].push(r.color_id);
+      variants.at(-1)[3].push(r.img_url);
+    }
+  }
   const graph = new Map();
   function link(a, b, type) {
     if (!graph.has(a)) graph.set(a, []);
@@ -349,6 +500,7 @@ export async function matchingIndex(d) {
     link(b, a, type);
   }
   cache = {
+    legacy,
     batch,
     graph,
     colors: new Map(
@@ -462,26 +614,26 @@ export async function searchSpares(d, item, key, options = {}) {
     .join("catalog", "catalog.code", "copies.code")
     .where({ owner: item.owner, removed: 0, kind: "LEGO" })
     .whereNot("copies.id", item.id)
-    .select("copies.code", "shortages", "title");
+    .select("copies.code", "copies.id", "title");
   const matches = [],
     owned = new Set();
   for (let i = 0; i < copies.length; i += 50) {
     const chunk = copies.slice(i, i + 50);
-    const rows = await current(d).whereIn(
-      "code",
+    const spares = await loadParts(
+      d,
       chunk.map((c) => c.code),
+      availableKeys,
     );
-    const spares = new Map(
-      rows.map((r) => [
-        r.code,
-        unpack(r).filter((p) => p.spare && availableKeys.has(p.key)),
-      ]),
+    const shortages = await shortagesByCopy(
+      d,
+      chunk.map((c) => c.id),
     );
     for (const c of chunk) {
       const missing = new Map(
-        JSON.parse(c.shortages || "[]").map((p) => [p.key, p.missing]),
+        (shortages.get(c.id) || []).map((p) => [p.key, p.missing]),
       );
       for (const p of spares.get(c.code) || []) {
+        if (!p.spare || !availableKeys.has(p.key)) continue;
         const qty = p.qty - (missing.get(p.key) || 0);
         if (qty <= 0) continue;
         owned.add(p.key);

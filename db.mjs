@@ -1,3 +1,5 @@
+import { monitor } from "./performance.mjs";
+import { saveShortages, shortagesByCopy } from "./shortages.mjs";
 import { partsFor, alternativesFor } from "./inventory.mjs";
 import { enabledCodes, enabledCopies } from "./set-types.mjs";
 import { requireFriend } from "./friendships.mjs";
@@ -104,7 +106,11 @@ export function configuredDatabase() {
       );
 }
 export function database() {
-  return (globalThis.brickDB ??= Promise.resolve(configuredDatabase()));
+  const db = (globalThis.brickDB ??= Promise.resolve(configuredDatabase()));
+  return db.then((d) => {
+    if (!demo) monitor(d);
+    return d;
+  });
 }
 export function check(ok, message = "Action unavailable") {
   if (!ok) throw new Error(message, { cause: "public" });
@@ -137,11 +143,7 @@ export async function modify(d, me, a, b) {
           check(choice?.reasons.length, "Choose a valid alternate");
           part.alternate = choice;
         }
-        await t("copies")
-          .where({ id: item.id })
-          .update({
-            shortages: JSON.stringify(parts.filter((p) => p.missing)),
-          });
+        await saveShortages(t, item.id, parts);
         return;
       }
       check(
@@ -152,12 +154,13 @@ export async function modify(d, me, a, b) {
         "Check the available quantity",
       );
       part.missing = b.quantity;
+      await saveShortages(t, item.id, parts);
       const missing = parts.filter((p) => p.missing);
       await closeOffers(t, [item.id], me);
       await t("copies")
         .where({ id: item.id })
         .update({
-          shortages: JSON.stringify(missing),
+          shortages: "[]",
           complete: +!missing.length,
           missing: missing
             .map(
@@ -389,9 +392,19 @@ export async function exchange(d, me, action, input) {
     );
     // Preserve prior ownership records for loan history and private photos.
     await t("copies").whereIn("id", ids).update({ removed: 1 });
-    for (const { code, build, complete, missing, shortages, owner } of copies) {
+    const tracked = await shortagesByCopy(t, ids);
+    for (const {
+      id: oldId,
+      code,
+      build,
+      complete,
+      missing,
+      shortages,
+      owner,
+    } of copies) {
+      const id = uid();
       await t("copies").insert({
-        id: uid(),
+        id,
         owner: owner === me ? s.sender : me,
         code,
         build,
@@ -402,6 +415,7 @@ export async function exchange(d, me, action, input) {
         sharing: 0,
         created: now,
       });
+      await saveShortages(t, id, tracked.get(oldId) || []);
     }
   });
 }
