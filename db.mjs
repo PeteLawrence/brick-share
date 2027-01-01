@@ -73,13 +73,6 @@ export const tables = [
   "notifications",
   "mailSuppressions",
 ];
-export async function clearConditionNotes(d) {
-  // Only structured shortages can establish that a copy is incomplete.
-  await d("copies")
-    .whereNull("shortages")
-    .update({ missing: "", complete: 1, shortages: "[]" });
-}
-
 export async function migrate(d) {
   // Keep the irreversible baseline out of subsequent rollback batches.
   const [applied] = await d.migrate.list();
@@ -160,7 +153,6 @@ export async function modify(d, me, a, b) {
       await t("copies")
         .where({ id: item.id })
         .update({
-          shortages: "[]",
           complete: +!missing.length,
           missing: missing
             .map(
@@ -393,15 +385,7 @@ export async function exchange(d, me, action, input) {
     // Preserve prior ownership records for loan history and private photos.
     await t("copies").whereIn("id", ids).update({ removed: 1 });
     const tracked = await shortagesByCopy(t, ids);
-    for (const {
-      id: oldId,
-      code,
-      build,
-      complete,
-      missing,
-      shortages,
-      owner,
-    } of copies) {
+    for (const { id: oldId, code, build, complete, missing, owner } of copies) {
       const id = uid();
       await t("copies").insert({
         id,
@@ -410,7 +394,6 @@ export async function exchange(d, me, action, input) {
         build,
         complete,
         missing,
-        shortages,
         notes: "",
         sharing: 0,
         created: now,

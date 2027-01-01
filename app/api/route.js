@@ -369,7 +369,6 @@ async function dispatch(req, b, a) {
             };
           return {
             ...i,
-            shortages: undefined,
             missingParts: i.complete
               ? undefined
               : (tracked.get(i.id) || []).map(
@@ -568,7 +567,6 @@ async function dispatch(req, b, a) {
           ...b.fields,
           complete: 1,
           missing: "",
-          shortages: "[]",
           created: Date.now(),
         });
       });

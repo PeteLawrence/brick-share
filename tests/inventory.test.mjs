@@ -107,7 +107,7 @@ test("refresh preserves per-copy shortages and finds available same-colour spare
 test("upgrade discards condition notes and preserves private notes and tracked shortages", async (t) => {
   const d = connect("sqlite", ":memory:");
   t.after(() => d.destroy());
-  await init(d);
+  await d.migrate.up({ name: "001_initial_schema.mjs" });
   // Simulate the unversioned schema from before Knex migrations.
   await d.schema.dropTable("knex_migrations");
   const tracked = JSON.stringify([{ key: "brick", missing: 1 }]);
@@ -128,9 +128,13 @@ test("upgrade discards condition notes and preserves private notes and tracked s
     },
   ]);
   await init(d);
+  assert.deepEqual(await d("copy_shortages").first("num", "missing"), {
+    num: "brick",
+    missing: 1,
+  });
   assert.deepEqual(
     await d("copies")
-      .select("id", "notes", "complete", "missing", "shortages")
+      .select("id", "notes", "complete", "missing")
       .orderBy("id"),
     [
       {
@@ -138,14 +142,12 @@ test("upgrade discards condition notes and preserves private notes and tracked s
         notes: "Private",
         complete: 0,
         missing: "1 × Red 3001",
-        shortages: tracked,
       },
       {
         id: "old",
         notes: "Private",
         complete: 1,
         missing: "",
-        shortages: "[]",
       },
     ],
   );
@@ -157,9 +159,8 @@ test("part pages link to sets by exact part, with build quantities and spares se
   await init(d);
   const browse = (options = {}) =>
     browseCatalogue(d, { kind: "parts", id: "3001", ...options });
-  for (const legacy of [true, false]) {
+  for (let refresh = 0; refresh < 2; refresh++) {
     await populate(d, await beginImport(d), fixture);
-    if (legacy) await d("partUsage").del();
     const builds = await browse();
     assert.deepEqual(builds.usage, { builds: 1, spares: 1, onlySpares: false });
     assert.deepEqual(
@@ -256,9 +257,17 @@ test("legacy inventories and missing pieces survive migration and a failed stage
     code: "21338-1",
     shortages: JSON.stringify([{ ...brick, missing: 1 }]),
   });
+  for (const { file } of (await d.migrate.list())[1]) {
+    if (file.startsWith("006_")) break;
+    await d.migrate.up({ name: file });
+  }
+  await assert.rejects(init(d), /Refresh inventory on the previous release/);
+  assert.equal((await d("inventories").first()).parts, pack([brick]));
+  const batch = await beginImport(d);
+  await populate(d, batch, fixture);
   await init(d);
   const copy = await d("copies").first();
-  assert.equal(copy.shortages, "[]");
+  assert.equal(await d.schema.hasColumn("copies", "shortages"), false);
   assert.deepEqual(
     await d("copy_shortages").first("num", "color_id", "missing"),
     { num: "3001", color_id: "1", missing: 1 },
@@ -275,9 +284,7 @@ test("legacy inventories and missing pieces survive migration and a failed stage
   );
   assert.equal(await d("rb_sets").where({ batch: failed }).first(), undefined);
   assert.deepEqual(await partsFor(d, copy), before);
-  const batch = await beginImport(d);
-  await populate(d, batch, fixture);
-  assert.deepEqual(await partsFor(d, copy), before);
+  assert.equal((await d("imports").first()).batch, batch);
   assert.equal(
     (await d("rb_inventories").where({ batch, set_num: copy.code })).length,
     2,
@@ -287,7 +294,8 @@ test("legacy inventories and missing pieces survive migration and a failed stage
       .quantity,
     2,
   );
-  assert.equal(await d("inventories").first(), undefined);
-  assert.equal(await d("partUsage").first(), undefined);
-  assert.equal((await d("imports").first()).matching, null);
+  assert.equal(await d.schema.hasTable("inventories"), false);
+  assert.equal(await d.schema.hasTable("partUsage"), false);
+  assert.equal(await d.schema.hasColumn("imports", "matching"), false);
+  assert.deepEqual(await d.raw("PRAGMA foreign_key_check"), []);
 });
