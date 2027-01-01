@@ -1,31 +1,6 @@
 import { mailEnabled } from "./mail.mjs";
 import { randomUUID } from "node:crypto";
 
-export async function installInbox(d) {
-  if (!(await d.schema.hasColumn("members", "emailAlerts")))
-    await d.schema.alterTable("members", (t) =>
-      t.integer("emailAlerts").notNullable().defaultTo(1),
-    );
-  if (!(await d.schema.hasTable("notifications"))) {
-    await d.schema.createTable("notifications", (t) => {
-      t.string("id").primary();
-      t.string("member").notNullable();
-      t.string("activity").notNullable();
-      t.string("event").notNullable();
-      t.bigInteger("created").notNullable();
-      t.integer("seen").defaultTo(0);
-      t.string("heading");
-      t.text("body");
-      t.string("delivery").defaultTo("skipped");
-      t.bigInteger("due").defaultTo(0);
-      t.integer("attempts").defaultTo(0);
-      t.index(["delivery", "due"]);
-      t.index(["member", "created"]);
-      t.index(["activity", "event"]);
-    });
-  }
-  if (!(await d("notifications").first())) await backfill(d);
-}
 export async function backfill(t) {
   for (const trade of await t("trades")) await record(t, trade, null, true);
   for (const offer of await t("swaps")) await record(t, offer, null, true);

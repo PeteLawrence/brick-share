@@ -4,45 +4,6 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip, gzipSync, gunzipSync } from "node:zlib";
 import { randomUUID } from "node:crypto";
 
-export async function installInventory(d) {
-  if (!(await d.schema.hasColumn("copies", "shortages")))
-    await d.schema.alterTable("copies", (t) =>
-      t.text("shortages", "mediumtext"),
-    );
-  if (!(await d.schema.hasTable("inventories")))
-    await d.schema.createTable("inventories", (t) => {
-      t.string("batch", 36);
-      t.string("code", 100);
-      t.primary(["batch", "code"]);
-      t.text("parts", "mediumtext");
-    });
-  if (!(await d.schema.hasColumn("inventories", "minifigs")))
-    await d.schema.alterTable("inventories", (t) =>
-      t.text("minifigs", "mediumtext"),
-    );
-  if (!(await d.schema.hasTable("partUsage")))
-    await d.schema.createTable("partUsage", (t) => {
-      t.string("batch", 36);
-      t.string("num", 100);
-      t.primary(["batch", "num"]);
-      t.text("sets", "mediumtext").notNullable();
-    });
-  if (!(await d.schema.hasTable("imports")))
-    await d.schema.createTable("imports", (t) => {
-      t.integer("id").primary();
-      t.string("batch");
-      t.string("job");
-      t.bigInteger("started");
-      t.bigInteger("updated");
-      t.string("status");
-    });
-  if (!(await d.schema.hasColumn("imports", "matching")))
-    await d.schema.alterTable("imports", (t) =>
-      t.text("matching", "mediumtext"),
-    );
-  await d("imports").insert({ id: 1 }).onConflict("id").ignore();
-}
-
 async function download(file) {
   const res = await fetch(
     "https://cdn.rebrickable.com/media/downloads/" + file + ".csv.gz",
