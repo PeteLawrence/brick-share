@@ -2,7 +2,7 @@ import { shortagesByCopy } from "./shortages.mjs";
 import SQLite from "better-sqlite3";
 import { parse } from "csv-parse";
 import { pipeline } from "node:stream/promises";
-import { createGunzip, gunzipSync } from "node:zlib";
+import { createGunzip } from "node:zlib";
 import { randomUUID } from "node:crypto";
 
 async function download(file) {
@@ -25,89 +25,23 @@ export async function beginImport(d) {
   return changed ? job : null;
 }
 
-// Aggregate the exact inventories shown on set pages, including nested sets
-// and minifigures. Count different colours together, but keep spares separate.
-function recordUsage(usage, code, parts) {
-  const totals = new Map();
-  for (const p of parts) {
-    if (!totals.has(p.num)) totals.set(p.num, [0, 0]);
-    totals.get(p.num)[p.spare ? 1 : 0] += p.qty;
-  }
-  for (const [num, [regular, spare]] of totals) {
-    if (!usage.has(num)) usage.set(num, []);
-    usage.get(num).push(code, regular, spare);
-  }
-}
-
-async function saveUsage(d, batch, usage) {
-  let rows = [];
-  for (const [num, sets] of usage) {
-    rows.push({ batch, num, sets: JSON.stringify(sets) });
-    if (rows.length === 150) {
-      await d("partUsage").insert(rows);
-      rows = [];
-    }
-  }
-  if (rows.length) await d("partUsage").insert(rows);
-}
-
-// Older published inventories can be indexed locally without redownloading.
-async function backfillUsage(d, batch) {
-  if (await d("partUsage").where({ batch }).first("num")) return;
-  const usage = new Map();
-  let last = "";
-  while (true) {
-    const rows = await d("inventories")
-      .where({ batch })
-      .where("code", ">", last)
-      .orderBy("code")
-      .limit(100)
-      .select("code", "parts");
-    if (!rows.length) break;
-    for (const row of rows) recordUsage(usage, row.code, unpack(row));
-    last = rows.at(-1).code;
-  }
-  await d.transaction(async (t) => {
-    if (await t("imports").where({ batch }).first("id"))
-      await saveUsage(t, batch, usage);
-  });
-}
-
 export async function partUsage(d, index, num) {
-  if (!index.legacy) {
-    const usage = new Map();
-    for (const row of await d("set_parts")
-      .where({ batch: index.batch, part_num: num })
-      .select("set_num", "is_spare")
-      .sum({ qty: "quantity" })
-      .groupBy("set_num", "is_spare")) {
-      if (!usage.has(row.set_num))
-        usage.set(row.set_num, { regular: 0, spare: 0 });
-      usage.get(row.set_num)[row.is_spare ? "spare" : "regular"] = Number(
-        row.qty,
-      );
-    }
-    return usage;
-  }
-  if (!index.usageReady)
-    index.usageReady = backfillUsage(d, index.batch).catch((e) => {
-      delete index.usageReady;
-      throw e;
-    });
-  await index.usageReady;
-  const row = await d("partUsage")
-    .where({ batch: index.batch, num })
-    .first("sets");
-  const values = JSON.parse(row?.sets || "[]");
   const usage = new Map();
-  for (let i = 0; i < values.length; i += 3)
-    usage.set(values[i], { regular: values[i + 1], spare: values[i + 2] });
+  for (const row of await d("set_parts")
+    .where({ batch: index.batch, part_num: num })
+    .select("set_num", "is_spare")
+    .sum({ qty: "quantity" })
+    .groupBy("set_num", "is_spare")) {
+    if (!usage.has(row.set_num))
+      usage.set(row.set_num, { regular: 0, spare: 0 });
+    usage.get(row.set_num)[row.is_spare ? "spare" : "regular"] = Number(
+      row.qty,
+    );
+  }
   return usage;
 }
 
 const batchTables = [
-  "inventories",
-  "partUsage",
   "rb_themes",
   "rb_sets",
   "rb_parts",
@@ -289,7 +223,6 @@ export async function populate(d, job, source = download) {
           .where({ job })
           .update({
             batch: job,
-            matching: null,
             updated: Date.now(),
             durationMs: t.raw("? - ??", [Date.now(), "started"]),
             status: sets.length + " sets imported",
@@ -335,21 +268,6 @@ export async function populate(d, job, source = download) {
   }
 }
 
-function unpack(row) {
-  return row ? JSON.parse(gunzipSync(Buffer.from(row.parts, "base64"))) : [];
-}
-function current(d, field = "parts") {
-  return d("inventories")
-    .join("imports", "imports.batch", "inventories.batch")
-    .select("code", field);
-}
-async function relationalBatch(d) {
-  const row = await d("imports").first("batch");
-  return row?.batch &&
-    (await d("rb_sets").where({ batch: row.batch }).first("set_num"))
-    ? row.batch
-    : null;
-}
 export function figureRows(d, batch) {
   return d("set_minifigs as s")
     .join("rb_minifigs as f", function () {
@@ -365,17 +283,13 @@ export function figureRows(d, batch) {
     );
 }
 export async function minifigsFor(d, code) {
-  const batch = await relationalBatch(d);
+  const { batch } = await d("imports").first("batch");
   if (batch) return figureRows(d, batch).where("s.set_num", code);
-  const row = await current(d, "minifigs").where({ code }).first();
-  return JSON.parse(row?.minifigs || "[]");
+  return [];
 }
 async function loadParts(d, codes, candidates) {
-  const batch = await relationalBatch(d);
-  if (!batch)
-    return new Map(
-      (await current(d).whereIn("code", codes)).map((r) => [r.code, unpack(r)]),
-    );
+  const { batch } = await d("imports").first("batch");
+  if (!batch) return new Map();
   // Cast the inventory side so the CSV reference indexes remain usable.
   const colorKey = d.raw(
     d.client.config.client === "mysql2"
@@ -454,41 +368,27 @@ export async function matchingIndex(d) {
   const { batch } = await d("imports").first("batch");
   if (!batch) return null;
   if (cache?.batch === batch) return cache;
-  const legacy = !(await relationalBatch(d));
-  let palette = [],
+  const palette = [],
     links = [],
     variants = [];
-  if (legacy) {
-    const row = await d("imports").where({ batch }).first("matching");
-    if (!row?.matching) return null;
-    ({ palette, links, variants } = JSON.parse(
-      gunzipSync(Buffer.from(row.matching, "base64")),
-    ));
-  } else {
-    for (const r of await d("rb_colors").where({ batch }))
-      palette.push([r.id, r.name, r.rgb, r.is_trans]);
-    for (const r of await d("rb_part_relationships")
-      .where({ batch })
-      .whereIn("rel_type", ["P", "T", "M", "A"]))
-      links.push([r.child_part_num, r.parent_part_num, r.rel_type]);
-    const names = new Map(
-      (await d("rb_parts").where({ batch }).select("part_num", "name")).map(
-        (p) => [p.part_num, p.name],
-      ),
-    );
-    for (const r of await d("rb_variants")
-      .where({ batch })
-      .orderBy(["part_num", "color_id"])) {
-      if (variants.at(-1)?.[0] !== r.part_num)
-        variants.push([
-          r.part_num,
-          names.get(r.part_num) || r.part_num,
-          [],
-          [],
-        ]);
-      variants.at(-1)[2].push(r.color_id);
-      variants.at(-1)[3].push(r.img_url);
-    }
+  for (const r of await d("rb_colors").where({ batch }))
+    palette.push([r.id, r.name, r.rgb, r.is_trans]);
+  for (const r of await d("rb_part_relationships")
+    .where({ batch })
+    .whereIn("rel_type", ["P", "T", "M", "A"]))
+    links.push([r.child_part_num, r.parent_part_num, r.rel_type]);
+  const names = new Map(
+    (await d("rb_parts").where({ batch }).select("part_num", "name")).map(
+      (p) => [p.part_num, p.name],
+    ),
+  );
+  for (const r of await d("rb_variants")
+    .where({ batch })
+    .orderBy(["part_num", "color_id"])) {
+    if (variants.at(-1)?.[0] !== r.part_num)
+      variants.push([r.part_num, names.get(r.part_num) || r.part_num, [], []]);
+    variants.at(-1)[2].push(r.color_id);
+    variants.at(-1)[3].push(r.img_url);
   }
   const graph = new Map();
   function link(a, b, type) {
@@ -500,7 +400,6 @@ export async function matchingIndex(d) {
     link(b, a, type);
   }
   cache = {
-    legacy,
     batch,
     graph,
     colors: new Map(

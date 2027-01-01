@@ -212,7 +212,9 @@ When using Docker, run the transfer command in a one-off service with the same e
 
 Back up the database before applying migration 002. It moves missing pieces and substitutions into `copy_shortages` and retains per-piece display details for parts that later disappear. Portable exports still use the version 1 format. Restoring the backup is required to roll back this migration.
 
-Run **Account → Catalogue → Inventory refresh → Refresh inventory** once after upgrading. The existing compressed catalogue remains readable until publication succeeds. A refresh stages the source CSV rows in `rb_*` tables, keeps all inventory versions and builds `set_parts` and `set_minifigs` from the latest versions. The importer also keeps one image per part and colour in `rb_variants`. The previous batch and old compressed inventories are cleared after publication. Allow disk space for both batches, their indexes and the temporary SQLite database.
+Migration 006 removes the legacy tables `inventories` and `partUsage` and columns `imports.matching` and `copies.shortages`. Back up the database and stop all older application instances before migrating. Restore the backup to roll back. A database with a published relational inventory needs no reimport. If the published inventory is still compressed, finish **Account → Catalogue → Inventory refresh → Refresh inventory** on the previous release (migrations 001–005) first. The migration stops for an unfinished import, an incomplete published batch or conflicting shortage records. New installations can refresh after startup.
+
+A refresh stages the source CSV rows in `rb_*` tables, keeps all inventory versions and builds `set_parts` and `set_minifigs` from the latest versions. The importer also keeps one image per part and colour in `rb_variants`. The previous batch is cleared after publication. Allow disk space for both batches, their indexes and the temporary SQLite database.
 
 Scope queries to the published batch, including when joining reference tables. For example, to find sets with a spare red 3001 brick, run
 

@@ -1,7 +1,7 @@
-import { shortagesByCopy, migrateShortages } from "./shortages.mjs";
+import { shortagesByCopy, saveShortages } from "./shortages.mjs";
 import { backfill } from "./notifications.mjs";
 import { writeFile, readFile } from "node:fs/promises";
-import { clearConditionNotes, connect, init, tables } from "./db.mjs";
+import { connect, init, tables } from "./db.mjs";
 const [op, path] = process.argv.slice(2);
 if (
   !["export", "import"].includes(op) ||
@@ -46,6 +46,15 @@ try {
     for (const m of data.members) m.isAdmin ??= +(m.role === "admin");
     for (const n of data.notifications)
       if (n.delivery === "queued") n.delivery = "skipped";
+    const tracked = new Map();
+    for (const copy of data.copies) {
+      if (copy.shortages == null) {
+        copy.missing = "";
+        copy.complete = 1;
+      } else if (copy.shortages !== "[]")
+        tracked.set(copy.id, JSON.parse(copy.shortages));
+      delete copy.shortages;
+    }
     await init(d);
     await d.transaction(async (t) => {
       for (const key of tables)
@@ -58,8 +67,7 @@ try {
           );
           await (key === "catalog" ? q.onConflict("code").merge() : q);
         }
-      await clearConditionNotes(t);
-      await migrateShortages(t);
+      for (const [id, parts] of tracked) await saveShortages(t, id, parts);
       if (!data.notifications.length) await backfill(t);
     });
   }

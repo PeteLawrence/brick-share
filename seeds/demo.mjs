@@ -42,7 +42,6 @@ export async function seed(d) {
           sharing: +![1, 6, 8, 11, 14].includes(i),
           complete: 1,
           missing: "",
-          shortages: "[]",
           notes: "",
           created: Date.now() - i * 10000,
         });

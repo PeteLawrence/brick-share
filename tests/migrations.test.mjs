@@ -20,7 +20,7 @@ test("adopts an unversioned group and runs legacy backfills only once", async (t
   const invitation = await db("invites").first();
   assert.ok(invitation.ref);
   await db("members").where({ id: "first" }).update({ isAdmin: 0 });
-  await db("copies").insert({ id: "later", shortages: null, missing: "keep" });
+  await db("copies").insert({ id: "later", missing: "keep" });
   await init(db);
   assert.equal((await db("members").first()).isAdmin, 0);
   assert.deepEqual(await db("invites").first(), invitation);
@@ -61,7 +61,7 @@ test("set_parts conversion keeps colour zero, quantities and spare distinctions"
     quantity: 2 - is_spare,
   }));
   await d("set_parts").insert(rows);
-  await d.migrate.latest();
+  await d.migrate.up({ name: "003_set_part_types.mjs" });
   const columns = await d("set_parts").columnInfo();
   assert.equal(columns.color_id.type, "integer");
   assert.equal(columns.is_spare.type, "boolean");
@@ -75,4 +75,27 @@ test("set_parts conversion keeps colour zero, quantities and spare distinctions"
   );
   await d.migrate.rollback();
   assert.deepEqual(await d("set_parts").orderBy("is_spare"), rows);
+});
+
+test("cleanup blocks unfinished imports and conflicting shortage snapshots", async (t) => {
+  const d = connect("sqlite", ":memory:");
+  t.after(() => d.destroy());
+  for (const { file } of (await d.migrate.list())[1]) {
+    if (file.startsWith("006_")) break;
+    await d.migrate.up({ name: file });
+  }
+  await d("imports").update({ job: "running" });
+  await assert.rejects(init(d), /Finish the inventory refresh/);
+  await d("imports").update({ job: null });
+  const part = { key: JSON.stringify(["3001", "4", 0]), missing: 2 };
+  await d("copies").insert({
+    id: "conflict",
+    shortages: JSON.stringify([part]),
+  });
+  const { saveShortages } = await import("../shortages.mjs");
+  await saveShortages(d, "conflict", [{ ...part, missing: 1 }]);
+  await assert.rejects(init(d), /conflicting legacy shortage/);
+  assert.equal((await d("copy_shortages").first()).missing, 1);
+  assert.equal(await d.schema.hasColumn("copies", "shortages"), true);
+  assert.equal(await d.schema.hasTable("partUsage"), true);
 });

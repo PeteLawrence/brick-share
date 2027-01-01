@@ -10,18 +10,9 @@ const labels = { A: "Alternate", M: "Mould", P: "Print", T: "Pattern" };
 const pageSize = 24;
 
 // Build the reverse minifigure lookup once per published inventory.
-async function figureIndex(d, { batch, legacy }) {
+async function figureIndex(d, { batch }) {
   const figures = new Map();
-  const rows = legacy
-    ? (
-        await d("inventories")
-          .where({ batch })
-          .whereNot("minifigs", "[]")
-          .select("code", "minifigs")
-      ).flatMap((row) =>
-        JSON.parse(row.minifigs).map((f) => ({ ...f, code: row.code })),
-      )
-    : await figureRows(d, batch).select("s.set_num as code");
+  const rows = await figureRows(d, batch).select("s.set_num as code");
   for (const f of rows) {
     if (!figures.has(f.number))
       figures.set(f.number, {
