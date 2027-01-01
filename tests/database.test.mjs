@@ -1,3 +1,4 @@
+import { databaseStatus } from "../database-status.mjs";
 import { changeFriend } from "../friendships.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -17,6 +18,29 @@ for (const [provider, url] of [
         base = { copy, message: "" };
       try {
         await init(db);
+        const status = await databaseStatus(db);
+        assert.equal(
+          status.engine,
+          {
+            sqlite: "SQLite",
+            postgresql: "PostgreSQL",
+            mysql: "MySQL",
+          }[provider],
+        );
+        const catalog = status.tables.find((t) => t.name === "catalog");
+        assert.ok(catalog.data > 0);
+        assert.ok(catalog.indexes >= 0);
+        if (provider === "sqlite") {
+          assert.equal(
+            catalog.rows,
+            (await db("catalog").count({ n: "*" }).first()).n,
+          );
+          assert.ok(!status.tables.some((t) => t.name.startsWith("sqlite_")));
+        }
+        assert.ok(status.version);
+        assert.ok(status.bytes > 0);
+        assert.ok(status.migration);
+        assert.ok(status.max > 0);
         const owner = uid(),
           a = uid(),
           b = uid();

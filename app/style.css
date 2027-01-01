@@ -1888,3 +1888,64 @@ button:disabled {
   padding-left: 22px;
   line-height: 1.8;
 }
+
+.databaseDetails {
+  margin: 18px 0;
+  padding: 0 22px;
+}
+.databaseDetails .between {
+  flex-wrap: wrap;
+  padding: 16px 0;
+  gap: 8px;
+}
+.databaseDetails div + div {
+  border-top: 1px solid var(--line);
+}
+.databaseDetails dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.databaseTables {
+  padding: 20px 0 8px;
+  min-width: 0;
+}
+.databaseTables h2,
+.databaseTables p {
+  margin: 0 22px 8px;
+}
+.databaseTables p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.databaseTables > div {
+  overflow-x: auto;
+}
+.databaseTables table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.databaseTables :is(th, td) {
+  text-align: inherit;
+  padding: 12px 22px;
+}
+.databaseTables th:first-child {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  background: white;
+}
+.databaseTables thead {
+  color: var(--muted);
+  font-size: 13px;
+}
+.databaseTables tbody tr {
+  border-top: 1px solid var(--line);
+}
+.databaseTables td:last-child {
+  font-weight: 800;
+}

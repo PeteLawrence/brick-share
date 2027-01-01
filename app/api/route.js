@@ -1,3 +1,4 @@
+import { databaseStatus } from "../../database-status.mjs";
 import { browseCatalogue, catalogueFilters } from "../../catalogue.mjs";
 import {
   beginImport,
@@ -378,6 +379,10 @@ async function run(req) {
         ),
       };
     });
+  }
+  if (a === "databaseStatus") {
+    check(me.isAdmin && !demo);
+    return databaseStatus(d);
   }
   if (a === "catalogueFilters") {
     check(me.isAdmin && !demo);
